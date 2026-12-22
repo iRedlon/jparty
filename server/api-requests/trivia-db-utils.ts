@@ -67,6 +67,16 @@ function getNormalizedKey(text: string) {
     return formatText(text).toLowerCase().replace(/[^a-z0-9]/g, "");
 }
 
+// some category names have no letters or numbers at all (i.e. "____ & ____"), so match those by their symbols instead.
+// otherwise they never match their existing category and get inserted again on every run
+function getCategoryNameKey(name: string) {
+    return getNormalizedKey(name) || formatText(name).replace(/\s+/g, "");
+}
+
+function getClueKey(clue: { question: string, answer: string, year: number }) {
+    return `${getNormalizedKey(clue.question)}|${getNormalizedKey(clue.answer)}|${clue.year}`;
+}
+
 // ======================
 // j-archive.com scraper
 // ======================
@@ -301,7 +311,7 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
 
     for (const game of scrapedGames) {
         for (const category of game.categories) {
-            const nameKey = getNormalizedKey(category.name);
+            const nameKey = getCategoryNameKey(category.name);
 
             const bucket = scrapedCategoryBuckets.get(nameKey);
             if (bucket) {
@@ -316,9 +326,20 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
     debugLog(LogCategory.TriviaDatabase, `scraped ${scrapedCategoryBuckets.size} unique category names across ${scrapedGames.length} games`, LogVerbosity.Normal);
 
     let existingCategoryIDsByName: Map<string, number[]> = new Map();
+    let existingCluesByCategoryID: Map<number, TriviaClueSchema[]> = new Map();
 
-    for (const doc of await categoryCollection.find({}, { projection: { _id: 0, id: 1, name: 1 } }).toArray()) {
-        const nameKey = getNormalizedKey(doc.name || "");
+    // the same clue can already be stored under a different category name (i.e. j-archive renamed the category), so check for it everywhere
+    let existingClueKeys: Set<string> = new Set();
+
+    for (const doc of await categoryCollection.find({}, { projection: { _id: 0, id: 1, name: 1, clues: 1 } }).toArray()) {
+        const existingClues = Object.values(doc.clues || {}).flat() as TriviaClueSchema[];
+        existingCluesByCategoryID.set(doc.id, existingClues);
+
+        for (const clue of existingClues) {
+            existingClueKeys.add(getClueKey(clue));
+        }
+
+        const nameKey = getCategoryNameKey(doc.name || "");
         if (nameKey) {
             existingCategoryIDsByName.set(nameKey, [...(existingCategoryIDsByName.get(nameKey) || []), doc.id]);
         }
@@ -338,12 +359,8 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
         let existingQuestionKeys: Set<string> = new Set();
 
         for (const sameNameCategoryID of (sameNameCategoryIDs || [])) {
-            const existingSchema = await categoryCollection.findOne({ id: sameNameCategoryID }) as unknown as TriviaCategorySchema | null;
-
-            for (let difficulty = TriviaClueDifficulty.Easiest; difficulty <= TriviaClueDifficulty.Hardest; difficulty++) {
-                for (const clue of (existingSchema?.clues[difficulty as TriviaClueDifficulty] || [])) {
-                    existingQuestionKeys.add(getNormalizedKey(clue.question));
-                }
+            for (const clue of (existingCluesByCategoryID.get(sameNameCategoryID) || [])) {
+                existingQuestionKeys.add(getNormalizedKey(clue.question));
             }
         }
 
@@ -352,7 +369,7 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
 
         for (const clue of bucket.clues) {
             const questionKey = getNormalizedKey(clue.question);
-            if (existingQuestionKeys.has(questionKey)) {
+            if (existingQuestionKeys.has(questionKey) || existingClueKeys.has(getClueKey(clue))) {
                 duplicateClueCount++;
                 continue;
             }
