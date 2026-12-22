@@ -476,9 +476,19 @@ function getSpeechSynthesisVoice(voiceType: VoiceType) {
 
 const SPEECH_SYNTHESIS_START_DELAY_MS = 1000;
 
+// if the modern voice hasn't started talking by now, use the built-in voice instead of leaving everyone in silence
+const MODERN_VOICE_START_DEADLINE_MS = 3000;
+
 let speechSynthesisStartTimeout: NodeJS.Timeout | undefined;
+let modernVoiceDeadlineTimeout: NodeJS.Timeout | undefined;
+
+// this changes whenever a voice line is started or stopped, so that an old voice line can tell that it's been replaced
+let currentVoiceID = 0;
 
 function stopVoiceInProgress() {
+    currentVoiceID++;
+    clearTimeout(modernVoiceDeadlineTimeout);
+
     if (speechSynthesisStartTimeout) {
         clearTimeout(speechSynthesisStartTimeout);
         speechSynthesisStartTimeout = undefined;
@@ -488,6 +498,7 @@ function stopVoiceInProgress() {
         // detach the handlers before pausing so that interrupting a stream doesn't trigger the fallback voice
         currentVoiceAudio.onended = null;
         currentVoiceAudio.onerror = null;
+        currentVoiceAudio.onplaying = null;
         currentVoiceAudio.pause();
         currentVoiceAudio = undefined;
     }
@@ -520,15 +531,26 @@ export function playOpenAIVoice(voiceType: VoiceType, voiceLine: string, voiceSp
     stopVoiceInProgress();
 
     const audio = modernVoiceAudio;
+    const voiceID = currentVoiceID;
+
+    const fallBackToBuiltInVoice = () => {
+        // interrupting a voice line that's still loading counts as a playback failure. that's not a reason to talk over the line that replaced it
+        if (voiceID !== currentVoiceID) {
+            return;
+        }
+
+        // we've already waited long enough, so start right away
+        playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed, 0);
+    }
+
+    audio.onplaying = () => clearTimeout(modernVoiceDeadlineTimeout);
 
     audio.onended = () => {
         socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
     }
 
-    audio.onerror = () => {
-        // the API stream failed for some reason... fall back to the browser's built-in voice
-        playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed);
-    }
+    // the API stream failed for some reason... fall back to the browser's built-in voice
+    audio.onerror = fallBackToBuiltInVoice;
 
     // stream the audio straight from the server so playback can begin before the whole file is ready
     const sessionName = localStorage[LocalStorageKey.SessionName] || "";
@@ -541,7 +563,8 @@ export function playOpenAIVoice(voiceType: VoiceType, voiceLine: string, voiceSp
     applyVoiceVolume();
 
     // if playback was blocked for some reason: fall back to the built-in voice
-    audio.play().catch(() => playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed));
+    audio.play().catch(fallBackToBuiltInVoice);
+    modernVoiceDeadlineTimeout = setTimeout(fallBackToBuiltInVoice, MODERN_VOICE_START_DEADLINE_MS);
 }
 
 let utteranceStarted = false;
@@ -549,9 +572,9 @@ let utteranceStartedInterval: NodeJS.Timeout;
 
 const MAX_UTTERANCE_RETRIES = 3;
 
-export function playSpeechSynthesisVoice(voiceType: VoiceType, voiceLine: string, voiceSpeed: number = DEFAULT_VOICE_SPEED) {
+export function playSpeechSynthesisVoice(voiceType: VoiceType, voiceLine: string, voiceSpeed: number = DEFAULT_VOICE_SPEED, startDelayMs: number = SPEECH_SYNTHESIS_START_DELAY_MS) {
     stopVoiceInProgress();
-    speechSynthesisStartTimeout = setTimeout(() => playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed), SPEECH_SYNTHESIS_START_DELAY_MS);
+    speechSynthesisStartTimeout = setTimeout(() => playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed), startDelayMs);
 }
 
 function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: string, voiceSpeed: number, retryCount: number = 0) {

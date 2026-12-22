@@ -165,8 +165,9 @@ export function recursiveReadCategoryName(sessionName: string) {
             return;
         }
 
-        io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateReadingCategoryIndex, session.readingCategoryIndex);
+        // reveal the next category before we start reading it, not after
         session.readingCategoryIndex++;
+        io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateReadingCategoryIndex, session.readingCategoryIndex);
 
         recursiveReadCategoryName(sessionName);
     });

@@ -292,6 +292,9 @@ export class Session {
 
     // if this player was holding up the game, pass that responsibility off to someone else
     releasePlayerDuties(playerID: SocketID) {
+        // whether they left on purpose or have been gone for too long: stop holding their place
+        this.getPlayerNetworkInfo(playerID).disconnectTimeMs = 0;
+
         // the session is waiting for a clue selection from this player so we need to pass that responsibility off to another player
         if (!this.currentAnnouncement && (this.state === SessionState.PromptClueSelection) && (playerID === this.clueSelectorID)) {
             this.clueSelectorID = "";
@@ -1029,9 +1032,12 @@ export class Session {
         this.state = SessionState.PromptClueSelection;
 
         const connectedPlayerIDs = this.getConnectedPlayerIDs();
-        const previousCorrectResponderIDs = connectedPlayerIDs.filter((playerID: SocketID) => {
+
+        // a player who earned this selection shouldn't lose it just because their connection dropped for a moment. if they don't make it back in time,
+        // the selection will be passed on to someone else
+        const previousCorrectResponderIDs = Object.keys(this.players).filter((playerID: SocketID) => {
             const player = this.players[playerID];
-            if (!player || !player.connected || !player.clueDecisionInfo) {
+            if (!player || this.isPlayerAway(playerID) || !player.clueDecisionInfo) {
                 return false;
             }
 
@@ -1054,8 +1060,8 @@ export class Session {
             this.clueSelectorID = getRandomChoice(previousCorrectResponderIDs);
         }
 
-        // default to our previous clue selector, but make sure they're still connected to this session
-        if (!this.clueSelectorID || !this.players[this.clueSelectorID] || !this.players[this.clueSelectorID].connected) {
+        // default to our previous clue selector, but make sure they're still around
+        if (!this.clueSelectorID || this.isPlayerAway(this.clueSelectorID)) {
             // we have no valid clue selectors. just pick a new one at random
             if (connectedPlayerIDs.length > 0) {
                 this.clueSelectorID = getRandomChoice(connectedPlayerIDs);
