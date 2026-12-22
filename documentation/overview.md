@@ -39,10 +39,22 @@ Environment variables are set by a .env file at the roots of the server and clie
 - Client events are handled seperately depending on if they were emitted by a [host](../server/session/handle-host-event.ts) or [player](../server/session/handle-player-event.ts). As a style rule: event handlers are responsible for communicating back with clients, while the session object is only responsible for reading and writing its own state
 - Any event handlers or session utilities that are shared between host and player clients are stored in [session-utils](../server/session/session-utils.ts)
 
+## _Session Updates_
+- Everything a client needs to decide what to display (session state, players, spotlight responder) is sent as one small "session update" message. This is sent constantly, so be careful about what goes in it: anything big will back up on slow connections and delay everything behind it
+- Signatures are the best example of something big. They have their own message, and are only sent to clients that don't have the latest version yet
+- Clients only ask to be caught up when they connect, or when the user comes back to the tab. If a client needs to know about something, the server has to tell them when it changes
+- When a client reconnects, its newest connection always takes over from the old one. Players keep their responsibilities (like selecting a clue) through brief disconnects
+
+## _Player Actions_
+- Any tap that a player expects something to happen in response to (selecting a clue, buzzing, submitting, voting) should be sent with [emitAction](../client/src/misc/socket.ts). It resends the action until the server confirms it, even across a reconnect. The server only handles each action once
+- The client should always react to these taps immediately, and undo that reaction if the server rejects the action
+
 ## _Scheduled Action Windows_
 - Time-sensitive player actions (buzzing, responding) are governed by "action windows" scheduled in real-world clock time, rather than timers that start whenever each client happens to hear about them
 - Clients estimate their clock offset from the server, and each window opens slightly in the future so every player's screen unlocks at the same real-world instant regardless of latency
-- Each window is provisionally scheduled at a worst-case open time. Every potential responder confirms receipt of the window schedule, and once all of them have, the server pulls the open time forward and re-broadcasts. This way even a badly desynced player gets their full window, but a frozen client can only delay everyone up to the cap
+- Each window is provisionally scheduled at a worst-case open time. Every potential responder confirms once the prompt is actually on their screen, and once all of them have, the server pulls the open time forward and re-broadcasts. This way a slow player gets their full window, but an unresponsive one can only delay everyone up to a short cap
+- The buzzer is on screen (but locked) while a clue is still being read, so all that's left to do when the buzz window opens is unlock it
+- A lone responder doesn't need to be kept in sync with anyone. They can start typing right away, and their timer starts once their prompt is on screen
 - The client timer UI stays hidden until the window's open instant, so the countdown appears simultaneously on every screen already showing the full duration
 
 ## _[Logging](../server/misc/log.ts)_
@@ -61,7 +73,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 ## _Buzz Tossup_
 - A new feature in jparty is a catchup mechanic intended to handle "buzz tossups" in a more even way
 - A "buzz tossup" is a situation where multiple people buzz in for a clue at around the same moment. In a real trivia competition, it's just a matter of speed but there's no guarantee in network speed between different player devices. Thus it's unfair give the buzz to the first player that the server hears from
-- The solution is to add a small delay (less than a second) when an initial player buzzes in, creating a window where other players may still buzz in. Once this window closes, the buzz is granted to a player based on a weighted random selection
+- The solution is to add a small delay (less than a second) when an initial player buzzes in, creating a window where other players may still buzz in. Buzzes are judged by when they were tapped (not when the server heard about them), and the server waits a little longer if a player with a slow connection could still have a buzz on the way. Once this window closes, the buzz is granted to a player based on a weighted random selection
 - This weight representing win likelihood is the crux of the catchup mechanic. All players start with an equal weight of 1. Winning a buzz tossup halves a player's weight, while lossing a buzz tossup doubles their weight. Thus everyone should win around the same number of buzz tossups
 - This delay is somewhat annoying in that it's not as responsive as other user inputs in the game. I think it's a neccessary evil though, so to lessen the blow: the delay timer for each clue is divided by its clue dificulty. That is to say that a very easy clue will use the full 750ms, while a very difficult one will only have a 150ms delay
 - This is because easier clues are more likely to result in a buzz tossup where multiple players know the answer

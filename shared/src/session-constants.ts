@@ -70,6 +70,7 @@ export class Player {
     name: string;
     signatureImageBase64: string;
     signatureCanvasPath: any[];
+    signatureVersion: number;
     connected: boolean;
     state: PlayerState;
     score: number;
@@ -91,6 +92,7 @@ export class Player {
         this.name = name;
         this.signatureImageBase64 = "";
         this.signatureCanvasPath = [];
+        this.signatureVersion = 0;
         this.reset();
     }
 

@@ -3,7 +3,7 @@ import { CheatSocket, HostServerSocket, ServerSocket, SessionAnnouncement, Sessi
 import { Socket } from "socket.io";
 
 import { playVoiceLine } from "./audio.js";
-import { attemptForceSelectFinalClue, recursiveReadCategoryName } from "./handle-player-event.js";
+import { attemptForceSelectFinalClue, recursiveReadCategoryName, startReadingCategoryNames } from "./handle-player-event.js";
 import { Session } from "./session.js";
 import { emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, restartTimeout, showAnnouncement, startPositionChangeAnimation } from "./session-utils.js";
 import { io } from "../controller.js";
@@ -98,8 +98,7 @@ function handleSkipToRound(socket: Socket, sessionName: string, targetRoundIndex
             return;
         }
 
-        session.readCategoryNames();
-        emitStateUpdate(sessionName);
+        startReadingCategoryNames(sessionName);
         recursiveReadCategoryName(sessionName);
     });
 }

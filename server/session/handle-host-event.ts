@@ -267,7 +267,13 @@ function handlePlayAgain(socket: Socket, sessionName: string) {
     session.resetGame();
     emitStateUpdate(sessionName);
     emitTriviaRoundUpdate(sessionName);
-    emitLeaderboardUpdate(socket);
+
+    for (const hostID in session.hosts) {
+        const hostSocket = io.sockets.sockets.get(hostID);
+        if (hostSocket) {
+            emitLeaderboardUpdate(hostSocket);
+        }
+    }
 
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateGameSettingsPreset, session.triviaGameSettingsPreset, true /* fromServer */);
     emitClueYearRangeUpdate(sessionName);

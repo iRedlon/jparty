@@ -1,6 +1,6 @@
 
 import {
-    AudioType, HostServerSocket, PlayerResponseType, PlayerSocket, PlayerSocketCallback, ServerSocket, ServerSocketMessage,
+    ActionResult, AudioType, HostServerSocket, PlayerResponseType, PlayerSocket, PlayerSocketCallback, PlayerState, ServerSocket, ServerSocketMessage,
     SessionAnnouncement, SessionState, SessionTimeoutType, SocketID, TriviaClueBonus, TriviaClueDecision, VoiceLineType
 } from "jparty-shared";
 import { Socket } from "socket.io";
@@ -8,9 +8,10 @@ import { Socket } from "socket.io";
 import { playAudio, playVoiceLine } from "./audio.js";
 import { TelemetryEvent, sendTelemetryEvent } from "../misc/telemetry.js";
 import {
-    attemptAccelerateWindowOpen, emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, handleDisconnect, joinSession,
+    attemptAccelerateWindowOpen, attemptReconnectPlayer, broadcastSignature, emitPlayerResponsesUpdate, emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, handleDisconnect, joinSession,
     restartTimeout, showAnnouncement, startPositionChangeAnimation, startTimeout, stopTimeout, updateLeaderboard
 } from "./session-utils.js";
+import { Session } from "./session.js";
 import { io } from "../controller.js";
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatText, validatePlayerName } from "../misc/text-utils.js";
@@ -43,8 +44,18 @@ function handleConnect(socket: Socket, sessionName: string, clientID: string, pl
         return;
     }
 
-    session.connectPlayer(socket.id, clientID, playerName);
-    joinSession(socket, sessionName);
+    if (session.getPlayerIDByClientID(clientID)) {
+        // this client is already a player here. let them pick up where they left off instead of leaving a duplicate of themselves behind
+        attemptReconnectPlayer(socket, sessionName, clientID);
+        session.players[socket.id].name = playerName;
+        session.players[socket.id].queuedForDeletion = false;
+    }
+    else {
+        session.connectPlayer(socket.id, clientID, playerName);
+        joinSession(socket, sessionName);
+    }
+
+    emitStateUpdate(sessionName);
 
     sendTelemetryEvent(TelemetryEvent.PlayerJoined, sessionName, { player_name: playerName });
 
@@ -63,7 +74,7 @@ function handleLeaveSession(socket: Socket, sessionName: string) {
         sendTelemetryEvent(TelemetryEvent.PlayerLeft, sessionName, { player_name: player.name });
     }
 
-    handleDisconnect(socket);
+    handleDisconnect(socket, true);
     session.deletePlayer(socket.id);
     emitStateUpdate(sessionName);
 }
@@ -75,7 +86,7 @@ function handleUpdateSignature(socket: Socket, sessionName: string, imageBase64:
     }
 
     session.updatePlayerSignature(socket.id, imageBase64, canvasPath);
-    emitStateUpdate(sessionName);
+    broadcastSignature(sessionName, socket.id);
 }
 
 async function handleStartGame(socket: Socket, sessionName: string, callback: PlayerSocketCallback[PlayerSocket.StartGame]) {
@@ -106,13 +117,25 @@ async function handleStartGame(socket: Socket, sessionName: string, callback: Pl
         session_game_count: session.gameCount
     });
 
-    session.readCategoryNames();
-    emitStateUpdate(sessionName);
+    startReadingCategoryNames(sessionName);
 
     const didForceSelectFinalClue = attemptForceSelectFinalClue(sessionName);
     if (!didForceSelectFinalClue) {
         recursiveReadCategoryName(sessionName);
     }
+}
+
+export function startReadingCategoryNames(sessionName: string) {
+    let session = getSession(sessionName);
+    if (!session) {
+        return;
+    }
+
+    session.readCategoryNames();
+
+    // reveal the first category right away, we're about to read it
+    io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateReadingCategoryIndex, session.readingCategoryIndex);
+    emitStateUpdate(sessionName);
 }
 
 export function recursiveReadCategoryName(sessionName: string) {
@@ -161,6 +184,9 @@ function promptResponse(sessionName: string, responseType: PlayerResponseType, .
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateNumSubmittedResponders, 0, responderIDs.length);
 
     emitStateUpdate(sessionName);
+
+    // if none of these responders are around to confirm that they're ready, don't wait for them
+    attemptAccelerateWindowOpen(sessionName);
 }
 
 function readClue(sessionName: string) {
@@ -225,6 +251,8 @@ function displayTossupClue(sessionName: string) {
     session.displayTossupClue();
     startTimeout(sessionName, SessionTimeoutType.BuzzWindow, () => finishBuzzWindow(sessionName));
     emitStateUpdate(sessionName);
+
+    attemptAccelerateWindowOpen(sessionName);
 }
 
 // if there's only one clue remaining in the current round, save some time by "forcing" the current clue selector to select it automatically
@@ -245,8 +273,7 @@ export function attemptForceSelectFinalClue(sessionName: string) {
         return false;
     }
 
-    // this is "fake" in the sense that we're invoking the handler without being prompted to do so by a genuine client socket message
-    const fakeHandleSelectClue = () => {
+    const forceSelectFinalClue = () => {
         let session = getSession(sessionName);
         if (!session) {
             return;
@@ -255,8 +282,7 @@ export function attemptForceSelectFinalClue(sessionName: string) {
         // because this isn't a "real" clue selection, we may not have reset clue selection yet
         session.resetClueSelection();
 
-        const fakeSocket = { id: session.clueSelectorID } as Socket;
-        handleSelectClue(fakeSocket, sessionName, finalCluePosition.categoryIndex, finalCluePosition.clueIndex);
+        selectClue(sessionName, session.clueSelectorID, finalCluePosition.categoryIndex, finalCluePosition.clueIndex);
     }
 
     const finalClueBonus = currentRound.categories[finalCluePosition.categoryIndex].clues[finalCluePosition.clueIndex].bonus;
@@ -264,16 +290,36 @@ export function attemptForceSelectFinalClue(sessionName: string) {
     // we don't want to force select a clue without giving the players some warning with an announcement
     // however: clue bonuses will always be announced, so we don't have to worry about it in that case
     if (finalClueBonus) {
-        fakeHandleSelectClue();
+        forceSelectFinalClue();
     }
     else {
-        showAnnouncement(sessionName, SessionAnnouncement.FinalClue, fakeHandleSelectClue);
+        showAnnouncement(sessionName, SessionAnnouncement.FinalClue, forceSelectFinalClue);
     }
 
     return true;
 }
 
 function handleSelectClue(socket: Socket, sessionName: string, categoryIndex: number, clueIndex: number) {
+    let session = getSession(sessionName);
+    if (!session || (session.state !== SessionState.PromptClueSelection) || (session.currentAnnouncement !== undefined)) {
+        return false;
+    }
+
+    // make sure it's actually this player's turn to select. otherwise an extra tap would start the clue all over again
+    if ((socket.id !== session.clueSelectorID) || (session.players[socket.id]?.state !== PlayerState.PromptClueSelection)) {
+        return false;
+    }
+
+    const clue = session.getCurrentRound()?.categories[categoryIndex]?.clues[clueIndex];
+    if (!clue || clue.completed) {
+        return false;
+    }
+
+    selectClue(sessionName, socket.id, categoryIndex, clueIndex);
+    return true;
+}
+
+function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: number, clueIndex: number) {
     let session = getSession(sessionName);
     if (!session) {
         return;
@@ -301,7 +347,7 @@ function handleSelectClue(socket: Socket, sessionName: string, categoryIndex: nu
             case TriviaClueBonus.Wager:
                 {
                     // set the spotlight responder ID in advance, just in case their socket ID happens to change during the announcement
-                    session.spotlightResponderID = socket.id;
+                    session.spotlightResponderID = selectorID;
                     session.wagerBonusCount++;
 
                     playAudio(sessionName, AudioType.Applause);
@@ -384,85 +430,94 @@ function finishBuzzWindow(sessionName: string) {
     }
 
     session.finishBuzzWindow();
-    emitStateUpdate(sessionName);
 
     // we didn't actually get a response (because nobody buzzed in). we're just hooking into the decision reveal system so we can display the correct answer
     const showCorrectAnswer = true;
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.RevealClueDecision, showCorrectAnswer);
+    emitStateUpdate(sessionName);
     playVoiceLine(sessionName, VoiceLineType.ShowCorrectAnswer);
 
     startTimeout(sessionName, SessionTimeoutType.ReadingClueDecision, () => finishRevealClueDecision(sessionName, showCorrectAnswer));
 }
 
-function handleBuzz(socket: Socket, sessionName: string) {
+function handleBuzz(socket: Socket, sessionName: string, windowID?: number, tapTimeMs?: number) {
+    let session = getSession(sessionName);
+    if (!session || (session.state !== SessionState.ClueTossup)) {
+        return false;
+    }
+
+    // this buzz was meant for a previous clue
+    if ((windowID !== undefined) && (windowID !== session.windowID)) {
+        return false;
+    }
+
+    // the buzzer isn't live on anyone's screen yet — ignore early buzzes from hacked or misbehaving clients
+    if (Date.now() < (session.buzzWindowOpenTimeMs - Session.WINDOW_OPEN_TOLERANCE_MS)) {
+        return false;
+    }
+
+    if (!session.buzz(socket.id, tapTimeMs)) {
+        return false;
+    }
+
+    if (!session.timeoutInfo[SessionTimeoutType.TossupWindow]) {
+        // this must be the first buzz attempt!
+        playAudio(sessionName, AudioType.Buzz);
+        startTimeout(sessionName, SessionTimeoutType.TossupWindow, () => finishTossupWindow(sessionName));
+    }
+    else if (!session.getPendingBuzzPlayerIDs().length) {
+        // nobody else is left to buzz in, so there's nothing left to wait for
+        restartTimeout(sessionName, SessionTimeoutType.TossupWindow, 0);
+    }
+
+    return true;
+}
+
+function finishTossupWindow(sessionName: string) {
+    stopTimeout(sessionName, SessionTimeoutType.TossupWindow);
+
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.ClueTossup)) {
         return;
     }
 
-    // the buzzer isn't live on anyone's screen yet — ignore early buzzes from hacked or misbehaving clients
-    if (Date.now() < session.buzzWindowOpenTimeMs) {
-        return;
+    const responderID = session.getFinalBuzzPlayerID();
+    if (responderID) {
+        stopTimeout(sessionName, SessionTimeoutType.BuzzWindow);
+        promptResponse(sessionName, PlayerResponseType.Clue, responderID);
     }
-
-    // this must be the first buzz attempt!
-    if (!session.buzzPlayerIDs.length) {
-        playAudio(sessionName, AudioType.Buzz);
-
-        startTimeout(sessionName, SessionTimeoutType.TossupWindow, () => {
-            stopTimeout(sessionName, SessionTimeoutType.TossupWindow);
-
-            let session = getSession(sessionName);
-            if (!session || (session.state !== SessionState.ClueTossup)) {
-                return;
-            }
-
-            const responderID = session.getFinalBuzzPlayerID();
-            if (responderID) {
-                stopTimeout(sessionName, SessionTimeoutType.BuzzWindow);
-                promptResponse(sessionName, PlayerResponseType.Clue, responderID);
-            }
-        });
-    }
-
-    session.buzz(socket.id);
-    emitStateUpdate(sessionName);
 }
 
-function handleUpdateResponse(socket: Socket, sessionName: string, response: string) {
+function handleUpdateResponse(socket: Socket, sessionName: string, response: string, windowID?: number) {
     let session = getSession(sessionName);
-    if (!session) {
-        return;
+    if (!session || !session.canRespond(socket.id) || (typeof response !== "string")) {
+        return false;
     }
 
-    if ((session.state !== SessionState.ClueResponse) && (session.state !== SessionState.WagerResponse)) {
-        return;
+    // this response was meant for a previous window
+    if ((windowID !== undefined) && (windowID !== session.windowID)) {
+        return false;
     }
 
-    // the response window isn't live on anyone's screen yet
-    if (Date.now() < session.responseWindowOpenTimeMs) {
-        return;
-    }
+    session.updateResponse(socket.id, response.toLowerCase());
+    emitPlayerResponsesUpdate(sessionName, socket.id);
 
-    response = response.toLowerCase();
-
-    session.updateResponse(socket.id, response);
-    emitStateUpdate(sessionName);
+    return true;
 }
 
-function handleSubmitResponse(socket: Socket, sessionName: string) {
+// the final response is included with its submission, so it doesn't matter if any of the updates leading up to it went missing
+function handleSubmitResponse(socket: Socket, sessionName: string, response?: string, windowID?: number) {
     let session = getSession(sessionName);
-    if (!session) {
-        return;
+    if (!session || !session.canRespond(socket.id)) {
+        return false;
     }
 
-    if ((session.state !== SessionState.ClueResponse) && (session.state !== SessionState.WagerResponse)) {
-        return;
+    if ((windowID !== undefined) && (windowID !== session.windowID)) {
+        return false;
     }
 
-    // the response window isn't live on anyone's screen yet
-    if (Date.now() < session.responseWindowOpenTimeMs) {
-        return;
+    if (typeof response === "string") {
+        session.updateResponse(socket.id, response.toLowerCase());
     }
 
     session.submitResponse(socket.id);
@@ -478,9 +533,11 @@ function handleSubmitResponse(socket: Socket, sessionName: string) {
     const playingThinkingMusic = (session.state === SessionState.ClueResponse) && (session.getCurrentClue()?.bonus === TriviaClueBonus.AllWager);
 
     // finish the response window early if we aren't waiting for any more submissions
-    if ((numSubmittedResponders >= numResponders) && !playingThinkingMusic) {
+    if (!session.isWaitingForResponders() && !playingThinkingMusic) {
         finishResponseWindow(sessionName);
     }
+
+    return true;
 }
 
 async function finishResponseWindow(sessionName: string) {
@@ -650,9 +707,10 @@ async function recursiveRevealClueDecision(sessionName: string, showCorrectAnswe
         //playAudio(sessionName, AudioType.IncorrectDecision);
     }
 
-    startPositionChangeAnimation(sessionName);
-
+    // the hosts need to know whether they should be showing the correct answer before they show the decision. otherwise they might spoil it
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.RevealClueDecision, showCorrectAnswer);
+
+    startPositionChangeAnimation(sessionName);
 
     if (!session.getCurrentClue()?.isAllPlayClue() && noEligibleRespondersRemaining && decision === TriviaClueDecision.Incorrect) {
         playVoiceLine(sessionName, VoiceLineType.ShowCorrectAnswer);
@@ -775,8 +833,7 @@ async function finishRound(sessionName: string) {
             return;
         }
 
-        session.readCategoryNames();
-        emitStateUpdate(sessionName);
+        startReadingCategoryNames(sessionName);
         recursiveReadCategoryName(sessionName);
     });
 }
@@ -784,7 +841,7 @@ async function finishRound(sessionName: string) {
 function handleVoteToReverseDecision(socket: Socket, sessionName: string, responderID: SocketID) {
     let session = getSession(sessionName);
     if (!session) {
-        return;
+        return false;
     }
 
     const didReverseDecision = session.voteToReverseDecision(socket.id, responderID);
@@ -793,6 +850,7 @@ function handleVoteToReverseDecision(socket: Socket, sessionName: string, respon
     }
 
     emitStateUpdate(sessionName);
+    return true;
 }
 
 function handleResponseWindowArrived(socket: Socket, sessionName: string, timeoutType: SessionTimeoutType, windowID: number, slackMs: number) {
@@ -840,9 +898,43 @@ export default function handlePlayerEvent(socket: Socket, event: PlayerSocket, .
         }
 
         const sessionName = (socket as any).sessionName;
-        handlers[event](socket, sessionName, ...args);
+        getSession(sessionName)?.updatePlayerNetwork(socket.id);
+
+        return handlers[event](socket, sessionName, ...args);
     }
     catch (e) {
         emitServerError(e, socket);
     }
+}
+
+// actions are the player events that would be painful to lose: every tap that the player expects something to happen in response to
+// clients will keep resending an action until they hear back about it, so it's important that we only ever handle each one once
+const ACTIONS = [PlayerSocket.SelectClue, PlayerSocket.Buzz, PlayerSocket.SubmitResponse, PlayerSocket.VoteToReverseDecision];
+const MAX_ACTION_RESULTS = 500;
+
+export function handlePlayerAction(socket: Socket, actionID: string, event: PlayerSocket, args: any[]) {
+    const session = getSession((socket as any).sessionName);
+
+    // this can happen if an action arrives before the client has finished reconnecting. they'll try again once they have
+    if (!session || !session.players[socket.id]) {
+        return ActionResult.NotInSession;
+    }
+
+    if (!ACTIONS.includes(event) || !Array.isArray(args) || (typeof actionID !== "string")) {
+        return ActionResult.Rejected;
+    }
+
+    let accepted = session.actionResults.get(actionID);
+
+    if (accepted === undefined) {
+        accepted = !!handlePlayerEvent(socket, event, ...args);
+
+        if (session.actionResults.size >= MAX_ACTION_RESULTS) {
+            session.actionResults.delete(session.actionResults.keys().next().value!);
+        }
+
+        session.actionResults.set(actionID, accepted);
+    }
+
+    return accepted ? ActionResult.Accepted : ActionResult.Rejected;
 }

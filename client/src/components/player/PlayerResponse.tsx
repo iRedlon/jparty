@@ -4,17 +4,30 @@ import { Player, PlayerResponseType, PlayerSocket, ServerSocket, SessionState, S
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
+import { getActionWindow, useActionWindow } from "../../misc/action-window";
 import { formatDollarValueString } from "../../misc/client-utils";
-import { estimateClientTimeMs, socket } from "../../misc/socket";
+import { emitAction, socket } from "../../misc/socket";
 
-let responseWindowOpenClientTimeMs = 0;
+// whatever the player has typed so far. this is stored outside of the component so that it's never lost, even if the player checks the scoreboard or disconnects
+interface ResponseDraft {
+    windowID: number,
+    response: string,
+    submitted: boolean
+}
 
-socket.on(ServerSocket.StartTimeout, (timeoutType: SessionTimeoutType, openTimeMs: number, _closeTimeMs: number, windowID: number) => {
-    if (timeoutType === SessionTimeoutType.ResponseWindow) {
-        responseWindowOpenClientTimeMs = estimateClientTimeMs(openTimeMs);
+let draft: ResponseDraft | undefined;
 
-        const responseWindowArrivalSlackMs = Math.round(responseWindowOpenClientTimeMs - Date.now());
-        socket.emit(PlayerSocket.ResponseWindowArrived, timeoutType, windowID, responseWindowArrivalSlackMs);
+function emitDraft() {
+    // don't let these pile up while we're disconnected. we only care about the latest one, and it'll be included when we submit
+    if (draft && socket.connected) {
+        socket.emit(PlayerSocket.UpdateResponse, draft.response, draft.windowID);
+    }
+}
+
+// catch the server up on anything that was typed while we were disconnected
+socket.on(ServerSocket.UpdateSessionName, () => {
+    if (draft && !draft.submitted && (draft.windowID === getActionWindow(SessionTimeoutType.ResponseWindow)?.id)) {
+        emitDraft();
     }
 });
 
@@ -26,11 +39,24 @@ interface PlayerResponseProps {
 export default function PlayerResponse({ player, responseType }: PlayerResponseProps) {
     const context = useContext(LayoutContext);
     const [response, setResponse] = useState("");
-    const [windowOpen, setWindowOpen] = useState(Date.now() >= responseWindowOpenClientTimeMs);
+    const [submitted, setSubmitted] = useState(false);
+    const [responseWindow, isWindowOpen] = useActionWindow(SessionTimeoutType.ResponseWindow, true);
     const inputRef = useRef<HTMLInputElement>(null);
 
-    // if we re-connect, this will restore whatever our response was
+    // if we're the only one responding, there's nobody we need to stay in sync with. so we can start as soon as we're ready
+    const isSpotlightResponder = context.sessionPlayers[context.spotlightResponderID]?.clientID === player.clientID;
+    const canRespond = (isSpotlightResponder || isWindowOpen) && !submitted;
+
+    // if we were already in the middle of responding, this will restore whatever our response was
     useEffect(() => {
+        if (draft && (draft.windowID === responseWindow?.id)) {
+            setResponse(draft.response);
+            setSubmitted(draft.submitted);
+            return;
+        }
+
+        setSubmitted(false);
+
         switch (context.sessionState) {
             case SessionState.ClueResponse:
                 {
@@ -44,39 +70,43 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
                 }
                 break;
         }
-    }, [context.sessionState]);
+    }, [context.sessionState, responseWindow?.id]);
 
     useEffect(() => {
-        if (windowOpen) {
+        if (canRespond) {
             inputRef.current?.focus();
-            return;
         }
-
-        const interval = setInterval(() => {
-            if (Date.now() >= responseWindowOpenClientTimeMs) {
-                setWindowOpen(true);
-            }
-        }, 50);
-
-        return () => clearInterval(interval);
-    }, [windowOpen]);
+    }, [canRespond]);
 
     const emitUpdateResponse = (response: string) => {
-        if (Date.now() < responseWindowOpenClientTimeMs) {
+        if (!canRespond || !responseWindow) {
             return;
         }
 
         setResponse(response);
-        socket.emit(PlayerSocket.UpdateResponse, response);
+
+        draft = { windowID: responseWindow.id, response: response, submitted: false };
+        emitDraft();
     }
 
     const emitSubmitResponse = () => {
-        if (Date.now() < responseWindowOpenClientTimeMs) {
+        if (!canRespond || !responseWindow) {
             return;
         }
 
-        socket.emit(PlayerSocket.SubmitResponse);
+        const submittedDraft = { windowID: responseWindow.id, response: response, submitted: true };
+        draft = submittedDraft;
+        setSubmitted(true);
+
+        emitAction(PlayerSocket.SubmitResponse, [response, responseWindow.id], () => {
+            if (draft === submittedDraft) {
+                draft = { ...submittedDraft, submitted: false };
+                setSubmitted(false);
+            }
+        });
     }
+
+    const submitText = submitted ? "submitted!" : "submit";
 
     switch (responseType) {
         case PlayerResponseType.Wager:
@@ -107,10 +137,10 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
                             ref={inputRef}
                             onChange={(e) => emitUpdateResponse(e.target.value)}
                             value={response} min={player.minWager} max={player.maxWager}
-                            isInvalid={isWagerInvalid()} isDisabled={!windowOpen}
+                            isInvalid={isWagerInvalid()} isDisabled={!canRespond}
                             marginTop={"0.5em"} marginBottom={"1em"} type={"tel"} />
 
-                        <Button onClick={emitSubmitResponse} isDisabled={!windowOpen || !response} colorScheme={"blue"}>submit</Button>
+                        <Button onClick={emitSubmitResponse} isDisabled={!canRespond || !response} colorScheme={"blue"}>{submitText}</Button>
                         {isWagerInvalid() && <Text marginTop={"0.5em"}>Wager will be clamped to {formatDollarValueString(getClampedWager())}</Text>}
                     </Box>
                 );
@@ -120,8 +150,8 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
                 return (
                     <Box className={"mobile-box"} padding={"2em"}>
                         <Heading size={"lg"} className={"logo-text"}>enter your response</Heading>
-                        <Input ref={inputRef} marginTop={"0.5em"} value={response} onChange={(e) => emitUpdateResponse(e.target.value)} isDisabled={!windowOpen} />
-                        <Button onClick={emitSubmitResponse} isDisabled={!windowOpen || !response} colorScheme={"blue"} marginTop={"1em"}>submit</Button>
+                        <Input ref={inputRef} marginTop={"0.5em"} value={response} onChange={(e) => emitUpdateResponse(e.target.value)} isDisabled={!canRespond} />
+                        <Button onClick={emitSubmitResponse} isDisabled={!canRespond || !response} colorScheme={"blue"} marginTop={"1em"}>{submitText}</Button>
                     </Box>
                 );
             }

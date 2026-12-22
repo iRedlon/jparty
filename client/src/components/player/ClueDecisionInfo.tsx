@@ -5,7 +5,8 @@ import { useContext, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
 import { formatDollarValueString } from "../../misc/client-utils";
-import { socket } from "../../misc/socket";
+import { getOwnPlayerID } from "../../misc/own-player";
+import { emitAction } from "../../misc/socket";
 
 function getNumRequiredVoters(numPlayers: number) {
     const halfNumPlayers = numPlayers / 2;
@@ -20,6 +21,7 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     const context = useContext(LayoutContext);
 
     const [isConfirmingVote, setIsConfirmingVote] = useState(false);
+    const [votedClueID, setVotedClueID] = useState<string | number | undefined>();
 
     const player = context.sessionPlayers[playerID];
     if (!player) {
@@ -37,10 +39,12 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     const clueValueString = (info.decision !== TriviaClueDecision.NeedsMoreDetail) && ` for ${formatDollarValueString(info.clueValue * decisionModifier)}`;
 
     // voting info
-    const numCurrentVoters = Object.keys(info.reversalVoterIDs).length;
     const numRequiredVoters = getNumRequiredVoters(Object.keys(context.sessionPlayers).length);
 
-    const hasVotedToReverseDecision = info.reversalVoterIDs.includes(socket.id || "");
+    const hasVotedToReverseDecision = (votedClueID === info.clue.id) || info.reversalVoterIDs.includes(getOwnPlayerID(context.sessionPlayers) || "");
+    // count our own vote right away instead of waiting for the server to hear about it
+    const numCurrentVoters = Math.max(info.reversalVoterIDs.length, hasVotedToReverseDecision ? 1 : 0);
+
     const canVoteToReverseDecision = !hasVotedToReverseDecision && (info.decision !== TriviaClueDecision.NeedsMoreDetail) && !info.isReversal && (info.clue.bonus !== TriviaClueBonus.AllWager);
 
     // check to see if this responder is currently qualified for the leaderboard, and that this reversal would grant them enough money to disqualify them
@@ -52,7 +56,8 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
         setIsConfirmingVote(false);
 
         // playerID is the socket ID of the player whose decision we want to reverse
-        socket.emit(PlayerSocket.VoteToReverseDecision, playerID);
+        setVotedClueID(info.clue.id);
+        emitAction(PlayerSocket.VoteToReverseDecision, [playerID], () => setVotedClueID(undefined));
     }
 
     const handleVoteClick = () => {
@@ -84,7 +89,7 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
                 </>
             )}
 
-            {hasVotedToReverseDecision && <Text>{numCurrentVoters}/{numRequiredVoters} required votes to reverse</Text>}
+            {hasVotedToReverseDecision && !info.isReversal && <Text>{numCurrentVoters}/{numRequiredVoters} required votes to reverse</Text>}
         </Box>
     )
 }

@@ -3,7 +3,7 @@ import compression from "compression";
 import dotenv from "dotenv";
 import express from "express";
 import { createServer } from "http";
-import { CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket } from "jparty-shared";
+import { ActionResult, CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket, SignatureVersions } from "jparty-shared";
 import path from "path";
 import { Server, Socket } from "socket.io";
 import { fileURLToPath } from "url";
@@ -13,8 +13,8 @@ import { streamVoiceAudio } from "./api-requests/tts.js";
 import { debugLog, LogCategory, LogVerbosity } from "./misc/log.js";
 import handleCheatEvent from "./session/handle-cheat-event.js";
 import handleHostEvent from "./session/handle-host-event.js";
-import handlePlayerEvent from "./session/handle-player-event.js";
-import { handleAttemptReconnect, handleDisconnect, sessions } from "./session/session-utils.js";
+import handlePlayerEvent, { handlePlayerAction } from "./session/handle-player-event.js";
+import { getSession, handleAttemptReconnect, handleDisconnect, sessions } from "./session/session-utils.js";
 //import { resetLeaderboard } from "./api-requests/leaderboard-db.js";
 
 dotenv.config();
@@ -22,7 +22,7 @@ dotenv.config();
 const app = express();
 const server = createServer(app);
 
-export const io = new Server(server, { pingInterval: 10000, pingTimeout: 10000 });
+export const io = new Server(server, { pingInterval: 5000, pingTimeout: 8000 });
 const port = process.env.PORT || 3000;
 
 // gzip responses (most importantly the client JS bundle, which every new visitor downloads)
@@ -50,8 +50,8 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 
     // client socket events can be emitted by any client so we don't handle them as host or player events specifically
     // todo: if there ends up being a lot more of these they should be in their own "handle-client-events" file
-    socket.on(ClientSocket.AttemptReconnect, (sessionName: string, clientID: string, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) => {
-        handleAttemptReconnect(socket, sessionName, clientID, callback);
+    socket.on(ClientSocket.AttemptReconnect, (sessionName: string, clientID: string, signatureVersions: SignatureVersions, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) => {
+        handleAttemptReconnect(socket, sessionName, clientID, signatureVersions, callback);
     });
 
     socket.on(ClientSocket.SubmitFeedback, (feedback: Feedback) => {
@@ -63,9 +63,20 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
         }
     });
 
-    socket.on(ClientSocket.SyncClock, (callback: ClientSocketCallback[ClientSocket.SyncClock]) => {
+    socket.on(ClientSocket.SyncClock, (rttMs: number | null, callback: ClientSocketCallback[ClientSocket.SyncClock]) => {
         if (typeof callback === "function") {
             callback(Date.now());
+        }
+
+        // clients sync their clock on a regular interval, so this also tells us how laggy each player is and whether they're still responsive
+        getSession((socket as any).sessionName)?.updatePlayerNetwork(socket.id, rttMs);
+    });
+
+    socket.on(ClientSocket.Action, (actionID: string, event: PlayerSocket, args: any[], callback: ClientSocketCallback[ClientSocket.Action]) => {
+        const result: ActionResult = handlePlayerAction(socket, actionID, event, args);
+
+        if (typeof callback === "function") {
+            callback(result);
         }
     });
 

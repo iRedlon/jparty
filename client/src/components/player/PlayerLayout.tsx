@@ -15,7 +15,8 @@ import PlayerSignature from "./PlayerSignature";
 import { LayoutContext } from "../common/Layout";
 import ServerMessageAlert from "../common/ServerMessage";
 import Timer from "../common/Timer";
-import { socket } from "../../misc/socket";
+import { releaseKeyboard } from "../../misc/keyboard";
+import { getOwnPlayerID } from "../../misc/own-player";
 import { Layer, LocalStorageKey } from "../../misc/ui-constants";
 
 // each state represents the component currently being displayed
@@ -49,8 +50,10 @@ export default function PlayerLayout() {
     }, [context.sessionState]);
 
     const getPlayer = () => {
-        if (socket.id) {
-            return context.sessionPlayers[socket.id];
+        const playerID = getOwnPlayerID(context.sessionPlayers);
+
+        if (playerID) {
+            return context.sessionPlayers[playerID];
         }
         else if (context.debugMode) {
             return context.sessionPlayers["socket1"];
@@ -60,9 +63,12 @@ export default function PlayerLayout() {
     const player = getPlayer();
     const isIdle = player ? ((player.state === PlayerState.Idle) || (player.state === PlayerState.PromptStartGame)) : false;
 
+    // the buzzer shows up while the clue is still being read. it'll unlock itself when it's time to buzz
+    const isBuzzerState = (context.sessionState === SessionState.ReadingClue) || (context.sessionState === SessionState.ClueTossup);
+
     const hasActivePrompt =
         ((context.sessionState === SessionState.PromptClueSelection) && (player?.state === PlayerState.PromptClueSelection)) ||
-        ((context.sessionState === SessionState.ClueTossup) && (player?.state === PlayerState.PromptBuzz)) ||
+        (isBuzzerState && (player?.state === PlayerState.PromptBuzz)) ||
         ((context.sessionState === SessionState.ClueResponse) && (player?.state === PlayerState.PromptClueResponse)) ||
         ((context.sessionState === SessionState.WagerResponse) && (player?.state === PlayerState.PromptWager));
 
@@ -73,6 +79,14 @@ export default function PlayerLayout() {
             setForceIdle(false);
         }
     }, [hasActivePrompt]);
+
+    // we open the keyboard as soon as a player buzzes in. close it again if it turns out that they weren't chosen to respond
+    const mayNeedKeyboard = (player?.state === PlayerState.PromptBuzz) || (player?.state === PlayerState.PromptClueResponse);
+    useEffect(() => {
+        if (!mayNeedKeyboard) {
+            releaseKeyboard();
+        }
+    }, [mayNeedKeyboard]);
 
     const ForceIdleButton = () => {
         // no need to force yourself to be idle if you already are!
@@ -150,6 +164,7 @@ export default function PlayerLayout() {
                     }
                 }
                 break;
+            case SessionState.ReadingClue:
             case SessionState.ClueTossup:
                 {
                     if (player.state === PlayerState.PromptBuzz) {

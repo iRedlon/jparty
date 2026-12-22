@@ -5,7 +5,10 @@ import OpenAI from "openai";
 
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 
-const CLUE_DECISION_TIMEOUT_DURATION_MS = 10000;
+// everyone is staring at the host screen while we wait on this. allow one quick retry, but never let the whole process drag on
+const CLUE_DECISION_ATTEMPT_DURATION_MS = 3500;
+const CLUE_DECISION_TOTAL_DURATION_MS = 6000;
+
 const CLUE_DECISION_MODEL = "gpt-5.4-nano";
 
 const CLUE_DECISION_INSTRUCTIONS = 
@@ -64,7 +67,7 @@ export async function getClueDecision(clue: TriviaClue, response: string) {
             reasoning: { effort: "low" },
             instructions: CLUE_DECISION_INSTRUCTIONS,
             input: decisionRequest
-        }, { timeout: CLUE_DECISION_TIMEOUT_DURATION_MS });
+        }, { timeout: CLUE_DECISION_ATTEMPT_DURATION_MS, maxRetries: 1, signal: AbortSignal.timeout(CLUE_DECISION_TOTAL_DURATION_MS) });
 
         rawDecision = decisionResponse.output_text.toLowerCase();
     }

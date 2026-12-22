@@ -52,6 +52,8 @@ export default function HostLayout() {
     const [minClueYear, setMinClueYear] = useState(NORMAL_GAME_SETTINGS.minClueYear);
     const [maxClueYear, setMaxClueYear] = useState(NORMAL_GAME_SETTINGS.maxClueYear);
     const [gamePreviewCategoryNames, setGamePreviewCategoryNames] = useState<string[] | undefined>();
+    // this lives here instead of in HostBoard so that we can't miss an update while the board is still transitioning onto the screen
+    const [readingCategoryIndex, setReadingCategoryIndex] = useState(-1);
     const [responseWindowOpenTimeMs, setResponseWindowOpenTimeMs] = useState<number | undefined>();
     const [responseWindowOpen, setResponseWindowOpen] = useState(false);
 
@@ -71,7 +73,8 @@ export default function HostLayout() {
         socket.on(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
         socket.on(ServerSocket.StartTimeout, handleStartTimeout);
         socket.on(ServerSocket.StopTimeout, handleStopTimeout);
-        socket.on(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+        socket.on(ServerSocket.UpdateSession, handleUpdateSessionState);
+        socket.on(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
 
         addMockSocketEventHandler(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
         addMockSocketEventHandler(HostServerSocket.UpdateLeaderboardStats, handleUpdateLeaderboardStats);
@@ -84,6 +87,7 @@ export default function HostLayout() {
         addMockSocketEventHandler(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
         addMockSocketEventHandler(ServerSocket.StartTimeout, handleStartTimeout);
         addMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+        addMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
 
         return () => {
             socket.off(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
@@ -99,7 +103,8 @@ export default function HostLayout() {
             socket.off(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
             socket.off(ServerSocket.StartTimeout, handleStartTimeout);
             socket.off(ServerSocket.StopTimeout, handleStopTimeout);
-            socket.off(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+            socket.off(ServerSocket.UpdateSession, handleUpdateSessionState);
+            socket.off(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
 
             removeMockSocketEventHandler(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
             removeMockSocketEventHandler(HostServerSocket.UpdateLeaderboardStats, handleUpdateLeaderboardStats);
@@ -112,6 +117,7 @@ export default function HostLayout() {
             removeMockSocketEventHandler(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
             removeMockSocketEventHandler(ServerSocket.StartTimeout, handleStartTimeout);
             removeMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+            removeMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
         }
     }, []);
 
@@ -256,6 +262,10 @@ export default function HostLayout() {
         }
     }
 
+    const handleUpdateReadingCategoryIndex = (readingCategoryIndex: number) => {
+        setReadingCategoryIndex(readingCategoryIndex);
+    }
+
     const handleUpdateNumSubmittedResponders = (numSubmittedResponders: number, numResponders: number) => {
         setNumSubmittedResponders(numSubmittedResponders);
         setNumResponders(numResponders);
@@ -297,7 +307,7 @@ export default function HostLayout() {
         }
 
         if ((context.sessionState === SessionState.ReadingCategoryNames) || (context.sessionState === SessionState.PromptClueSelection)) {
-            return [<HostBoard triviaRound={context.triviaRound} />, HostComponentState.Board];
+            return [<HostBoard triviaRound={context.triviaRound} readingCategoryIndex={readingCategoryIndex} />, HostComponentState.Board];
         }
 
         const triviaCategory = context.triviaRound.categories[context.categoryIndex];

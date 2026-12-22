@@ -53,6 +53,13 @@ export class TimeoutInfo {
 
 type SessionTimeoutInfo = Record<number, TimeoutInfo>;
 
+// what we know about a player's connection. used to give slower players a fair amount of extra time
+interface PlayerNetworkInfo {
+    recentRttMs: number[];
+    lastSeenTimeMs: number;
+    disconnectTimeMs: number;
+}
+
 export class Session {
     // keep this in memory so we can clear out sessions that have been idle for too long
     lastUpdatedTimeMs: number;
@@ -82,6 +89,7 @@ export class Session {
     readingCategoryIndex: number;
     currentAnnouncement: SessionAnnouncement | undefined;
     buzzPlayerIDs: SocketID[];
+    buzzTapTimesMs: Record<SocketID, number>;
     buzzWindowOpenTimeMs: number;
     responseWindowOpenTimeMs: number;
     displayingCorrectAnswer: boolean;
@@ -110,7 +118,13 @@ export class Session {
     windowAckWaitStartTimeMs: number;
     maxWindowAckRttMs: number;
 
+    // keyed by client ID so that they survive a reconnect
+    playerNetworkInfo: Record<string, PlayerNetworkInfo>;
+    actionResults: Map<string, boolean>;
+
     constructor(name: string, creatorSocketID: SocketID, creatorClientID: SocketID) {
+        this.playerNetworkInfo = {};
+        this.actionResults = new Map();
         this.creatorSocketID = creatorSocketID;
         this.connectHost(creatorSocketID, creatorClientID);
         this.name = name;
@@ -135,6 +149,7 @@ export class Session {
         this.readingCategoryIndex = 0;
         this.currentAnnouncement = undefined;
         this.buzzPlayerIDs = [];
+        this.buzzTapTimesMs = {};
         this.buzzWindowOpenTimeMs = 0;
         this.responseWindowOpenTimeMs = 0;
         this.displayingCorrectAnswer = false;
@@ -247,8 +262,9 @@ export class Session {
     connectPlayer(playerID: SocketID, clientID: string, playerName: string) {
         this.players[playerID] = new Player(clientID, playerName);
 
-        // this player missed the start of the buzz window but should still be allowed to buzz in if they are eligible to do so
-        if ((this.state === SessionState.ClueTossup) && !this.previousResponderIDs.includes(playerID)) {
+        // this player missed the start of the clue but should still be allowed to buzz in if they are eligible to do so
+        const isReadingTossupClue = (this.state === SessionState.ReadingClue) && (this.getCurrentClue()?.bonus === TriviaClueBonus.None);
+        if (((this.state === SessionState.ClueTossup) || isReadingTossupClue) && !this.previousResponderIDs.includes(playerID)) {
             this.players[playerID].state = PlayerState.PromptBuzz;
         }
 
@@ -263,14 +279,19 @@ export class Session {
 
         player.signatureImageBase64 = imageBase64;
         player.signatureCanvasPath = canvasPath;
+        player.signatureVersion = Date.now();
     }
 
     disconnectPlayer(playerID: SocketID) {
         let player = this.players[playerID];
         if (player) {
             player.connected = false;
+            this.getPlayerNetworkInfo(playerID).disconnectTimeMs = Date.now();
         }
+    }
 
+    // if this player was holding up the game, pass that responsibility off to someone else
+    releasePlayerDuties(playerID: SocketID) {
         // the session is waiting for a clue selection from this player so we need to pass that responsibility off to another player
         if (!this.currentAnnouncement && (this.state === SessionState.PromptClueSelection) && (playerID === this.clueSelectorID)) {
             this.clueSelectorID = "";
@@ -284,22 +305,16 @@ export class Session {
         }
     }
 
+    getPlayerIDByClientID(clientID: string) {
+        return Object.keys(this.players).find(playerID => this.players[playerID].clientID === clientID);
+    }
+
+    // the newest connection always wins. when a phone drops off the network, we usually won't notice that its old socket is dead until long after
+    // the phone is already back on a new one. so an old socket that still looks connected is no reason to turn the player away
     attemptReconnectPlayer(newPlayerID: SocketID, clientID: string) {
-        let oldPlayerID = "";
-        for (const playerID in this.players) {
-            if (this.players[playerID].clientID === clientID) {
-                oldPlayerID = playerID;
-                break;
-            }
-        }
-
-        const disconnectedPlayer = this.players[oldPlayerID];
-        if (!disconnectedPlayer) {
+        const oldPlayerID = this.getPlayerIDByClientID(clientID);
+        if (!oldPlayerID) {
             return AttemptReconnectResult.InvalidClientID;
-        }
-
-        if (disconnectedPlayer.connected) {
-            return AttemptReconnectResult.AlreadyConnected;
         }
 
         if (oldPlayerID === newPlayerID) {
@@ -307,7 +322,7 @@ export class Session {
             return AttemptReconnectResult.AlreadyConnected;
         }
 
-        this.players[newPlayerID] = disconnectedPlayer;
+        this.players[newPlayerID] = this.players[oldPlayerID];
         delete this.players[oldPlayerID];
         this.players[newPlayerID].connected = true;
         this.updatePlayerSocketID(oldPlayerID, newPlayerID);
@@ -317,6 +332,17 @@ export class Session {
 
     updatePlayerSocketID(oldPlayerID: SocketID, newPlayerID: SocketID) {
         this.buzzPlayerIDs = this.buzzPlayerIDs.map(playerID => (playerID === oldPlayerID) ? newPlayerID : playerID);
+
+        if (oldPlayerID in this.buzzTapTimesMs) {
+            this.buzzTapTimesMs[newPlayerID] = this.buzzTapTimesMs[oldPlayerID];
+            delete this.buzzTapTimesMs[oldPlayerID];
+        }
+
+        for (const player of Object.values(this.players)) {
+            if (player.clueDecisionInfo) {
+                player.clueDecisionInfo.reversalVoterIDs = player.clueDecisionInfo.reversalVoterIDs.map(voterID => (voterID === oldPlayerID) ? newPlayerID : voterID);
+            }
+        }
 
         this.gameStarterID = (this.gameStarterID === oldPlayerID) ? newPlayerID : this.gameStarterID;
         this.clueSelectorID = (this.clueSelectorID === oldPlayerID) ? newPlayerID : this.clueSelectorID;
@@ -345,6 +371,74 @@ export class Session {
 
     getConnectedPlayerIDs() {
         return Object.keys(this.players).filter(playerID => this.players[playerID].connected);
+    }
+
+    // =================
+    // player network quality
+    // =================
+
+    // assume a mediocre connection until we've measured the real thing
+    static DEFAULT_PLAYER_RTT_MS = 150;
+    static NUM_RECENT_RTT_SAMPLES = 5;
+
+    // never make everyone else wait any longer than this on account of one player's lag
+    static MAX_PLAYER_RTT_ALLOWANCE_MS = 750;
+
+    // clients check in every few seconds. if we've missed a couple of those then this player's phone is probably locked, or off the network
+    static PLAYER_UNRESPONSIVE_DURATION_MS = 8000;
+
+    // brief disconnects are routine. don't act as if a player has actually left until they've been gone for this long
+    static PLAYER_AWAY_DURATION_MS = 4000;
+
+    getPlayerNetworkInfo(playerID: SocketID) {
+        const clientID = this.players[playerID].clientID;
+
+        if (!this.playerNetworkInfo[clientID]) {
+            this.playerNetworkInfo[clientID] = { recentRttMs: [], lastSeenTimeMs: Date.now(), disconnectTimeMs: 0 };
+        }
+
+        return this.playerNetworkInfo[clientID];
+    }
+
+    updatePlayerNetwork(playerID: SocketID, rttMs?: number | null) {
+        if (!this.players[playerID]) {
+            return;
+        }
+
+        const networkInfo = this.getPlayerNetworkInfo(playerID);
+        networkInfo.lastSeenTimeMs = Date.now();
+
+        if ((typeof rttMs === "number") && Number.isFinite(rttMs) && (rttMs >= 0)) {
+            networkInfo.recentRttMs.push(rttMs);
+            networkInfo.recentRttMs = networkInfo.recentRttMs.slice(-Session.NUM_RECENT_RTT_SAMPLES);
+        }
+    }
+
+    isPlayerResponsive(playerID: SocketID) {
+        if (!this.players[playerID]?.connected) {
+            return false;
+        }
+
+        return (Date.now() - this.getPlayerNetworkInfo(playerID).lastSeenTimeMs) < Session.PLAYER_UNRESPONSIVE_DURATION_MS;
+    }
+
+    isPlayerAway(playerID: SocketID) {
+        const player = this.players[playerID];
+        if (!player) {
+            return true;
+        }
+
+        return !player.connected && ((Date.now() - this.getPlayerNetworkInfo(playerID).disconnectTimeMs) >= Session.PLAYER_AWAY_DURATION_MS);
+    }
+
+    // how long we should expect to wait for something these players have already done to reach us, even if their connection hiccups
+    getMaxPlayerRttMs(playerIDs: SocketID[]) {
+        const rttsMs = playerIDs.filter(playerID => this.isPlayerResponsive(playerID)).map(playerID => {
+            const { recentRttMs } = this.getPlayerNetworkInfo(playerID);
+            return recentRttMs.length ? Math.max(...recentRttMs) : Session.DEFAULT_PLAYER_RTT_MS;
+        });
+
+        return Math.min(Math.max(0, ...rttsMs), Session.MAX_PLAYER_RTT_ALLOWANCE_MS);
     }
 
     getSolventPlayerIDs(): SocketID[] {
@@ -487,10 +581,38 @@ export class Session {
 
     static TOSSUP_WINDOW_DURATION_MS = 750;
 
-    static MAX_WINDOW_OPEN_DURATION_MS = 5000;
-    static RESPONSE_WINDOW_OPEN_DELAY_MS = 500;
+    // the longest we'll hold a window closed for everyone while we wait for each player to confirm that it's on their screen
+    static MAX_WINDOW_OPEN_DURATION_MS = 1500;
+
+    // when there's just one responder, waiting for them doesn't take anything away from the other players. so we can afford to be more patient
+    static MAX_SPOTLIGHT_WINDOW_OPEN_DURATION_MS = 3000;
+
+    static RESPONSE_WINDOW_OPEN_DELAY_MS = 300;
     static RESPONSE_WINDOW_OPEN_SLACK_MS = 250;
     static RESPONSE_WINDOW_CLOSE_SLACK_MS = 500;
+
+    // client clocks are only ever an estimate, so tolerate an action that seems to have happened slightly before its window opened
+    static WINDOW_OPEN_TOLERANCE_MS = 150;
+
+    // a buzz can't claim to have been tapped any longer ago than this
+    static MAX_BUZZ_TRAVEL_DURATION_MS = 1500;
+
+    getMaxWindowOpenDurationMs(timeoutType: SessionTimeoutType) {
+        const isSpotlightResponse = (timeoutType === SessionTimeoutType.ResponseWindow) && !!this.spotlightResponderID;
+        return isSpotlightResponse ? Session.MAX_SPOTLIGHT_WINDOW_OPEN_DURATION_MS : Session.MAX_WINDOW_OPEN_DURATION_MS;
+    }
+
+    // keep listening for a little while after a window closes on screen, so that last second actions have time to reach us
+    getWindowCloseSlackMs() {
+        return Math.max(Session.RESPONSE_WINDOW_CLOSE_SLACK_MS, this.getMaxPlayerRttMs(Object.keys(this.players)) + Session.WINDOW_OPEN_TOLERANCE_MS);
+    }
+
+    // players whose buzzes were tapped within this long of the first one are considered to be tied
+    // an easier clue is more likely to be a tossup. to make the effect of the tossup delay less noticable, we use the full delay duration
+    // for easier clues, while using shorter and shorter delays as the clues become more difficult
+    getTossupTieDurationMs() {
+        return Session.TOSSUP_WINDOW_DURATION_MS / (this.getCurrentClue()?.difficulty || 1);
+    }
 
     getResponseWindowDurationMs() {
         if (!this.triviaGame) {
@@ -550,24 +672,28 @@ export class Session {
                 break;
             case SessionTimeoutType.BuzzWindow:
                 {
-                    durationMs = Session.MAX_WINDOW_OPEN_DURATION_MS + (this.triviaGame.settings.buzzWindowDurationSec * 1000) + Session.RESPONSE_WINDOW_CLOSE_SLACK_MS;
+                    durationMs = this.getMaxWindowOpenDurationMs(timeoutType) + (this.triviaGame.settings.buzzWindowDurationSec * 1000) + this.getWindowCloseSlackMs();
                 }
                 break;
             case SessionTimeoutType.TossupWindow:
                 {
-                    durationMs = Session.TOSSUP_WINDOW_DURATION_MS;
+                    // we're waiting for any buzz that was tapped in time to tie the first one, including the time it takes to get here from
+                    // the laggiest player who might still be about to do so
+                    const firstTapTimeMs = Math.min(...Object.values(this.buzzTapTimesMs));
+                    const pendingPlayerIDs = this.getPendingBuzzPlayerIDs();
 
-                    // an easier clue is more likely to be a tossup. to make the effect of the tossup delay less noticable, we use the full delay duration
-                    // for easier clues, while using shorter and shorter delays as the clues become more difficult
-                    const currentClue = this.getCurrentClue();
-                    if (currentClue) {
-                        durationMs /= currentClue.difficulty;
+                    if (pendingPlayerIDs.length) {
+                        const lastArrivalTimeMs = firstTapTimeMs + this.getTossupTieDurationMs() + this.getMaxPlayerRttMs(pendingPlayerIDs);
+                        durationMs = Math.max(lastArrivalTimeMs - Date.now(), 1);
+                    }
+                    else {
+                        durationMs = 1;
                     }
                 }
                 break;
             case SessionTimeoutType.ResponseWindow:
                 {
-                    durationMs = Session.MAX_WINDOW_OPEN_DURATION_MS + this.getResponseWindowDurationMs() + Session.RESPONSE_WINDOW_CLOSE_SLACK_MS;
+                    durationMs = this.getMaxWindowOpenDurationMs(timeoutType) + this.getResponseWindowDurationMs() + this.getWindowCloseSlackMs();
                 }
                 break;
             case SessionTimeoutType.ReadingClueDecision:
@@ -646,12 +772,17 @@ export class Session {
     }
 
     // always delay a response window opening by at least RESPONSE_WINDOW_OPEN_DELAY_MS unless we need to wait longer for a slow client
-    getWindowOpenPadMs() {
+    getWindowOpenPadMs(timeoutType: SessionTimeoutType) {
+        // nobody needs to be kept in sync with a lone responder. their time starts as soon as we know they can see what they're responding to
+        if ((timeoutType === SessionTimeoutType.ResponseWindow) && this.spotlightResponderID) {
+            return 0;
+        }
+
         return Math.max(Session.RESPONSE_WINDOW_OPEN_DELAY_MS, (this.maxWindowAckRttMs / 2) + Session.RESPONSE_WINDOW_OPEN_SLACK_MS);
     }
 
     isWindowAckWaitFinished() {
-        return (this.pendingWindowAckType !== undefined) && !this.pendingWindowAckPlayerIDs.some(playerID => this.players[playerID]?.connected);
+        return (this.pendingWindowAckType !== undefined) && !this.pendingWindowAckPlayerIDs.some(playerID => this.isPlayerResponsive(playerID));
     }
 
     finishWindowAckWait() {
@@ -960,13 +1091,21 @@ export class Session {
     readClue() {
         this.state = SessionState.ReadingClue;
         this.setPlayersIdle();
+
+        // get the (locked) buzzer onto everyone's screen while the clue is still being read. then all that's left to do is unlock it at the right moment
+        if (this.getCurrentClue()?.bonus === TriviaClueBonus.None) {
+            for (const playerID in this.players) {
+                this.players[playerID].state = PlayerState.PromptBuzz;
+            }
+        }
     }
 
     displayTossupClue() {
         this.state = SessionState.ClueTossup;
         this.buzzPlayerIDs = [];
+        this.buzzTapTimesMs = {};
         this.spotlightResponderID = "";
-        this.buzzWindowOpenTimeMs = Date.now() + Session.MAX_WINDOW_OPEN_DURATION_MS;
+        this.buzzWindowOpenTimeMs = Date.now() + this.getMaxWindowOpenDurationMs(SessionTimeoutType.BuzzWindow);
 
         let potentialResponderIDs: SocketID[] = [];
 
@@ -979,7 +1118,7 @@ export class Session {
 
             this.players[playerID].state = PlayerState.PromptBuzz;
 
-            if (this.players[playerID].connected) {
+            if (this.isPlayerResponsive(playerID)) {
                 potentialResponderIDs.push(playerID);
             }
         }
@@ -987,33 +1126,59 @@ export class Session {
         this.beginWindowAckWait(SessionTimeoutType.BuzzWindow, potentialResponderIDs);
     }
 
-    buzz(playerID: SocketID) {
+    // players who could still buzz in for the current clue
+    getPendingBuzzPlayerIDs() {
+        return Object.keys(this.players).filter(playerID => {
+            return (this.players[playerID].state === PlayerState.PromptBuzz) && !this.buzzPlayerIDs.includes(playerID) && this.isPlayerResponsive(playerID);
+        });
+    }
+
+    // buzzes are judged by when they were tapped instead of when we heard about them, so that a slow connection isn't a disadvantage
+    // returns true if the buzz counted
+    buzz(playerID: SocketID, tapTimeMs?: number) {
         const player = this.players[playerID];
-        if (!player) {
-            return;
+        if (!player || (player.state !== PlayerState.PromptBuzz)) {
+            return false;
         }
 
-        if (!this.buzzPlayerIDs.includes(playerID)) {
-            debugLog(LogCategory.Buzz, `${player.name} buzzed in!`, LogVerbosity.Verbose);
-            this.buzzPlayerIDs.push(playerID);
+        if (this.buzzPlayerIDs.includes(playerID)) {
+            return true;
         }
 
-        player.setIdle();
+        const nowMs = Date.now();
+
+        if ((typeof tapTimeMs !== "number") || !Number.isFinite(tapTimeMs)) {
+            tapTimeMs = nowMs;
+        }
+
+        // the tap time is a claim made by a client that we can't trust, so only believe it within reason
+        const minTapTimeMs = Math.max(this.buzzWindowOpenTimeMs, nowMs - Session.MAX_BUZZ_TRAVEL_DURATION_MS);
+        tapTimeMs = Math.max(Math.min(tapTimeMs, nowMs), minTapTimeMs);
+
+        this.buzzPlayerIDs.push(playerID);
+        this.buzzTapTimesMs[playerID] = tapTimeMs;
+
+        debugLog(LogCategory.Buzz, `${player.name} buzzed in ${tapTimeMs - this.buzzWindowOpenTimeMs}ms after the window opened! it took ${nowMs - tapTimeMs}ms to get here`, LogVerbosity.Verbose);
+
+        return true;
     }
 
     getFinalBuzzPlayerID() {
-        if (!this.buzzPlayerIDs.length) {
+        const buzzPlayerIDs = this.buzzPlayerIDs.filter(playerID => this.players[playerID]);
+        if (!buzzPlayerIDs.length) {
             return;
         }
 
-        let buzzPlayerTossupWeights: any = {};
-        for (const buzzPlayerID of this.buzzPlayerIDs) {
-            const buzzPlayer = this.players[buzzPlayerID];
-            if (!buzzPlayer || !buzzPlayer.connected) {
-                continue;
-            }
+        const firstTapTimeMs = Math.min(...buzzPlayerIDs.map(playerID => this.buzzTapTimesMs[playerID]));
+        const tiedPlayerIDs = buzzPlayerIDs.filter(playerID => this.buzzTapTimesMs[playerID] <= (firstTapTimeMs + this.getTossupTieDurationMs()));
 
-            buzzPlayerTossupWeights[buzzPlayerID] = buzzPlayer.tossupWeight;
+        // prefer players who are still connected, but it's better to wait for a disconnected player to come back than to ignore every buzz
+        const connectedPlayerIDs = tiedPlayerIDs.filter(playerID => this.players[playerID].connected);
+        const candidatePlayerIDs = connectedPlayerIDs.length ? connectedPlayerIDs : tiedPlayerIDs;
+
+        let buzzPlayerTossupWeights: any = {};
+        for (const buzzPlayerID of candidatePlayerIDs) {
+            buzzPlayerTossupWeights[buzzPlayerID] = this.players[buzzPlayerID].tossupWeight;
         }
 
         const finalBuzzPlayerID = getWeightedRandomKey(buzzPlayerTossupWeights);
@@ -1022,8 +1187,8 @@ export class Session {
         debugLog(LogCategory.Buzz, `${finalBuzzPlayer.name} was chosen to respond!`, LogVerbosity.Verbose);
 
         // this wasn't a tossup if only one player attempted to buzz in
-        if (this.buzzPlayerIDs.length > 1) {
-            for (const buzzPlayerID of this.buzzPlayerIDs) {
+        if (candidatePlayerIDs.length > 1) {
+            for (const buzzPlayerID of candidatePlayerIDs) {
                 const buzzPlayer = this.players[buzzPlayerID];
                 if (!buzzPlayer) {
                     continue;
@@ -1063,8 +1228,6 @@ export class Session {
     // player response is a generic system. it can prompt any number of players for any of the different response types (i.e. clue, wager)
     // note that we pass in all responders who need to be prompted in one function call instead of individually for each responder
     promptResponse(responseType: PlayerResponseType, ...responderIDs: SocketID[]) {
-        this.responseWindowOpenTimeMs = Date.now() + Session.MAX_WINDOW_OPEN_DURATION_MS;
-
         switch (responseType) {
             case PlayerResponseType.Clue:
                 {
@@ -1110,14 +1273,30 @@ export class Session {
             }
         }
 
-        this.beginWindowAckWait(SessionTimeoutType.ResponseWindow, this.currentResponderIDs.filter(responderID => this.players[responderID]?.connected));
-
         if (!this.getCurrentClue()?.isAllPlayClue() && (responderIDs.length === 1)) {
             this.spotlightResponderID = responderIDs[0];
         }
         else {
             this.spotlightResponderID = "";
         }
+
+        this.responseWindowOpenTimeMs = Date.now() + this.getMaxWindowOpenDurationMs(SessionTimeoutType.ResponseWindow);
+        this.beginWindowAckWait(SessionTimeoutType.ResponseWindow, this.currentResponderIDs.filter(responderID => this.isPlayerResponsive(responderID)));
+    }
+
+    canRespond(responderID: SocketID) {
+        const responder = this.players[responderID];
+        if (!responder || ((responder.state !== PlayerState.PromptClueResponse) && (responder.state !== PlayerState.PromptWager))) {
+            return false;
+        }
+
+        if ((this.state !== SessionState.ClueResponse) && (this.state !== SessionState.WagerResponse)) {
+            return false;
+        }
+
+        // when multiple players are responding, the window isn't live on anyone's screen until it opens
+        // a lone responder may start as soon as they're ready to
+        return !!this.spotlightResponderID || (Date.now() >= (this.responseWindowOpenTimeMs - Session.WINDOW_OPEN_TOLERANCE_MS));
     }
 
     updateResponse(responderID: SocketID, response: string) {
@@ -1164,12 +1343,17 @@ export class Session {
         const possibleResponderIDs = this.getCurrentClue()?.isPersonalClue() ? [this.spotlightResponderID] : Object.keys(this.players);
 
         for (const possibleResponderID of possibleResponderIDs) {
-            if (!this.previousResponderIDs.includes(possibleResponderID)) {
+            if (!this.previousResponderIDs.includes(possibleResponderID) && !this.isPlayerAway(possibleResponderID)) {
                 numEligibleResponders++;
             }
         }
 
         return numEligibleResponders;
+    }
+
+    // returns false if everyone who's still here has already submitted their response
+    isWaitingForResponders() {
+        return this.currentResponderIDs.some(responderID => this.players[responderID] && !this.players[responderID].submitted && !this.isPlayerAway(responderID));
     }
 
     getNumSubmittedResponders() {
