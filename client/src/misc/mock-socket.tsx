@@ -15,7 +15,7 @@ import { HostServerSocket, PlayerSocket, ServerSocket } from "jparty-shared";
 const MOCK_SOCKET_ELEMENT_ID = "mock-socket";
 
 export function addMockSocketEventHandler(event: ServerSocket | HostServerSocket | PlayerSocket, handler: Function) {
-    if (!process.env.REACT_APP_OFFLINE) {
+    if (!import.meta.env.VITE_OFFLINE) {
         return;
     }
 
@@ -28,7 +28,7 @@ export function addMockSocketEventHandler(event: ServerSocket | HostServerSocket
 }
 
 export function removeMockSocketEventHandler(event: ServerSocket | HostServerSocket | PlayerSocket, handler: Function) {
-    if (!process.env.REACT_APP_OFFLINE) {
+    if (!import.meta.env.VITE_OFFLINE) {
         return;
     }
     

@@ -50,7 +50,7 @@ function getPlaceholderSessionPlayers(triviaCategory?: TriviaCategory, triviaClu
 }
 
 export function handleDebugCommand(command: DebugCommand, ...args: any[]) {
-    if (!process.env.REACT_APP_OFFLINE) {
+    if (!import.meta.env.VITE_OFFLINE) {
         return;
     }
 

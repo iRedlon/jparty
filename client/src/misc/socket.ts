@@ -2,12 +2,12 @@ import { ActionResult, ClientSocket, PlayerSocket, ReservedEvent, ServerSocket }
 import { useSyncExternalStore } from "react";
 import { io } from "socket.io-client";
 
-const url = (process.env.NODE_ENV === "production") ? "" : `http://localhost:${process.env.SERVER_PORT}`;
+const url = import.meta.env.PROD ? "" : `http://localhost:${import.meta.env.VITE_SERVER_PORT}`;
 
 // phones drop off the network all the time, so be quick about getting them back on
 const options = { transports: ["websocket", "polling"], reconnectionDelay: 250, reconnectionDelayMax: 1500, timeout: 5000 };
 
-export const socket = process.env.REACT_APP_OFFLINE ? io(options) : io(url, options);
+export const socket = import.meta.env.VITE_OFFLINE ? io(options) : io(url, options);
 
 // =================
 // connection status

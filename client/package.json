@@ -3,11 +3,10 @@
     "version": "1.1.0",
     "author": "Isaac Redlon",
     "scripts": {
-        "build": "react-app-rewired build",
-        "debug": "set REACT_APP_OFFLINE=true && react-app-rewired start"
+        "build": "tsc && vite build",
+        "debug": "vite --mode offline"
     },
     "dependencies": {
-        "@babel/plugin-proposal-private-property-in-object": "^7.21.11",
         "@chakra-ui/icons": "^2.2.4",
         "@chakra-ui/react": "^2.10.10",
         "@emotion/react": "^11.14.0",
@@ -19,32 +18,19 @@
         "@types/react": "^18.3.33",
         "@types/react-dom": "^18.3.7",
         "@types/react-transition-group": "^4.4.12",
-        "customize-cra": "^1.0.0",
+        "@vitejs/plugin-react": "^6.4.0",
         "jparty-shared": "file:../shared",
         "qrcode.react": "^4.2.0",
         "react": "^18.3.1",
-        "react-app-rewired": "^2.2.1",
         "react-awesome-button": "^7.0.5",
         "react-colorful": "^5.9.0",
         "react-device-detect": "^2.2.3",
         "react-dom": "^18.3.1",
         "react-icons": "^5.7.0",
-        "react-scripts": "^5.0.1",
         "react-sketch-canvas": "^8.0.0",
         "react-transition-group": "^4.4.5",
         "socket.io-client": "^4.8.4",
-        "typescript": "^4.9.5"
-    },
-    "browserslist": {
-        "production": [
-            ">0.2%",
-            "not dead",
-            "not op_mini all"
-        ],
-        "development": [
-            "last 1 chrome version",
-            "last 1 firefox version",
-            "last 1 safari version"
-        ]
+        "typescript": "^5.9.3",
+        "vite": "^8.4.5"
     }
 }
