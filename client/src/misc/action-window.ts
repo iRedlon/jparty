@@ -1,3 +1,4 @@
+
 import { PlayerSocket, ServerSocket, SessionTimeoutType } from "jparty-shared";
 import { useEffect, useState, useSyncExternalStore } from "react";
 
@@ -12,7 +13,7 @@ export interface ActionWindow {
 const actionWindows: { [key in SessionTimeoutType]?: ActionWindow } = {};
 const listeners = new Set<() => void>();
 
-// this is registered at the top level (as opposed to within a component) because a window's schedule may arrive before the component that needs it is on screen
+// this is registered outside of any component because a window's schedule may arrive before the component that needs it is on screen
 socket.on(ServerSocket.StartTimeout, (timeoutType: SessionTimeoutType, openTimeMs: number, _closeTimeMs: number, windowID: number) => {
     actionWindows[timeoutType] = { id: windowID, serverOpenTimeMs: openTimeMs };
     listeners.forEach(listener => listener());

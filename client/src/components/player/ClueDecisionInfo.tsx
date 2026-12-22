@@ -21,7 +21,7 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     const context = useContext(LayoutContext);
 
     const [isConfirmingVote, setIsConfirmingVote] = useState(false);
-    const [votedClueID, setVotedClueID] = useState<string | number | undefined>();
+    const [votedClueID, setVotedClueID] = useState<number | undefined>();
 
     const player = context.sessionPlayers[playerID];
     if (!player) {
@@ -41,9 +41,10 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     // voting info
     const numRequiredVoters = getNumRequiredVoters(Object.keys(context.sessionPlayers).length);
 
-    const hasVotedToReverseDecision = (votedClueID === info.clue.id) || info.reversalVoterIDs.includes(getOwnPlayerID(context.sessionPlayers) || "");
     // count our own vote right away instead of waiting for the server to hear about it
-    const numCurrentVoters = Math.max(info.reversalVoterIDs.length, hasVotedToReverseDecision ? 1 : 0);
+    const isVoteConfirmed = info.reversalVoterIDs.includes(getOwnPlayerID(context.sessionPlayers) || "");
+    const hasVotedToReverseDecision = isVoteConfirmed || (votedClueID === info.clue.id);
+    const numCurrentVoters = info.reversalVoterIDs.length + ((hasVotedToReverseDecision && !isVoteConfirmed) ? 1 : 0);
 
     const canVoteToReverseDecision = !hasVotedToReverseDecision && (info.decision !== TriviaClueDecision.NeedsMoreDetail) && !info.isReversal && (info.clue.bonus !== TriviaClueBonus.AllWager);
 

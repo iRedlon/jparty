@@ -3,7 +3,7 @@ import compression from "compression";
 import dotenv from "dotenv";
 import express from "express";
 import { createServer } from "http";
-import { ActionResult, CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket, SignatureVersions } from "jparty-shared";
+import { CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket, SignatureVersions } from "jparty-shared";
 import path from "path";
 import { Server, Socket } from "socket.io";
 import { fileURLToPath } from "url";
@@ -73,7 +73,7 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
     });
 
     socket.on(ClientSocket.Action, (actionID: string, event: PlayerSocket, args: any[], callback: ClientSocketCallback[ClientSocket.Action]) => {
-        const result: ActionResult = handlePlayerAction(socket, actionID, event, args);
+        const result = handlePlayerAction(socket, actionID, event, args);
 
         if (typeof callback === "function") {
             callback(result);

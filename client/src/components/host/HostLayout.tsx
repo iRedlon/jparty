@@ -358,8 +358,7 @@ export default function HostLayout() {
                         <CSSTransition key={componentState as HostComponentState} nodeRef={sessionStateRef} timeout={HOST_TRANSITION_TIMEOUT_MS} classNames={"session-state"}
                             appear mountOnEnter unmountOnExit>
 
-                            {/* a screen that's on its way out is never rendered with new props. passing the context down from in here means that it'll keep showing
-                                exactly what it did when it started leaving, even though the session has already moved on without it */}
+                            {/* a screen that's on its way out isn't rendered again, so providing the context from in here freezes it in place while it leaves */}
                             <LayoutContext.Provider value={context}>
                                 <Box ref={sessionStateRef}>
                                     {HostComponent}

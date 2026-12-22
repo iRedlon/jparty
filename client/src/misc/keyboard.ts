@@ -1,3 +1,4 @@
+
 import { isIOS, isIPad13 } from "react-device-detect";
 
 // iOS will only open the keyboard in direct response to a tap. by the time a player is actually prompted to respond, their tap on the buzzer is long gone

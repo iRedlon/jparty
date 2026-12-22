@@ -314,8 +314,7 @@ export class Session {
         return Object.keys(this.players).find(playerID => this.players[playerID].clientID === clientID);
     }
 
-    // the newest connection always wins. when a phone drops off the network, we usually won't notice that its old socket is dead until long after
-    // the phone is already back on a new one. so an old socket that still looks connected is no reason to turn the player away
+    // the newest connection always wins. when a phone drops off the network, it's usually back on a new socket long before we notice that the old one is dead
     attemptReconnectPlayer(newPlayerID: SocketID, clientID: string) {
         const oldPlayerID = this.getPlayerIDByClientID(clientID);
         if (!oldPlayerID) {
@@ -684,15 +683,13 @@ export class Session {
                 {
                     // we're waiting for any buzz that was tapped in time to tie the first one, including the time it takes to get here from
                     // the laggiest player who might still be about to do so
-                    const firstTapTimeMs = Math.min(...Object.values(this.buzzTapTimesMs));
                     const pendingPlayerIDs = this.getPendingBuzzPlayerIDs();
+                    durationMs = 1;
 
                     if (pendingPlayerIDs.length) {
+                        const firstTapTimeMs = Math.min(...Object.values(this.buzzTapTimesMs));
                         const lastArrivalTimeMs = firstTapTimeMs + this.getTossupTieDurationMs() + this.getMaxPlayerRttMs(pendingPlayerIDs);
-                        durationMs = Math.max(lastArrivalTimeMs - Date.now(), 1);
-                    }
-                    else {
-                        durationMs = 1;
+                        durationMs = Math.max(lastArrivalTimeMs - Date.now(), durationMs);
                     }
                 }
                 break;
@@ -1198,9 +1195,6 @@ export class Session {
         if (candidatePlayerIDs.length > 1) {
             for (const buzzPlayerID of candidatePlayerIDs) {
                 const buzzPlayer = this.players[buzzPlayerID];
-                if (!buzzPlayer) {
-                    continue;
-                }
 
                 // the chosen player will be half as likely to win the next tossup they're part of
                 // all of the non-chosen players are twice as likely to win the next tossup they're each a part of

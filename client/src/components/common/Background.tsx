@@ -1,5 +1,5 @@
 
-import type { Engine, ISourceOptions } from "@tsparticles/engine";
+import type { ISourceOptions } from "@tsparticles/engine";
 import Particles, { ParticlesProvider } from "@tsparticles/react";
 import { loadSlim } from "@tsparticles/slim";
 import { useEffect, useMemo, useState } from "react";
@@ -7,11 +7,6 @@ import { useEffect, useMemo, useState } from "react";
 import {
     BACKGROUND_THEME_CHANGE_EVENT, BACKGROUND_THEME_COLORS, BackgroundTheme, getBackgroundParticlesEnabled, getBackgroundTheme
 } from "../../misc/background-theme";
-
-// this needs to be the same function on every render
-async function initParticles(engine: Engine) {
-    await loadSlim(engine);
-}
 
 export default function Background() {
     const [theme, setTheme] = useState(getBackgroundTheme());
@@ -111,7 +106,7 @@ export default function Background() {
         <div className={isKaleidoscope ? "kaleidoscope-background" : "solid-background"}
             style={isKaleidoscope ? undefined : { backgroundColor: themeColors.backgroundColor }}>
 
-            {!isKaleidoscope && particlesEnabled && <ParticlesProvider init={initParticles}>
+            {!isKaleidoscope && particlesEnabled && <ParticlesProvider init={loadSlim}>
                 <Particles key={theme} id={"tsparticles"} options={particlesOptions} />
             </ParticlesProvider>}
         </div>

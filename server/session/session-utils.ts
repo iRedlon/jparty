@@ -1,8 +1,8 @@
 
 import {
     AttemptReconnectResult, ClientSocket, ClientSocketCallback, getSortedSessionPlayerIDs, HostServerSocket, LeaderboardType,
-    Player, ServerSocket, ServerSocketMessage, SessionAnnouncement, SessionPlayers, SessionState, SessionTimeoutType, SessionUpdate, Signatures, SignatureVersions,
-    SocketID, TriviaGameSettingsPreset, VoiceLineType, VoiceType
+    Player, ServerSocket, ServerSocketMessage, SessionAnnouncement, SessionPlayers, SessionState, SessionTimeoutType, SessionUpdate,
+    Signatures, SignatureVersions, SocketID, TriviaGameSettingsPreset, VoiceLineType, VoiceType
 } from "jparty-shared";
 
 import { Socket } from "socket.io";
@@ -195,7 +195,7 @@ export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
             else {
                 // players drop out for a second or two all the time. don't take anything away from them unless they're really gone
                 const clientID = session.players[socket.id].clientID;
-                setTimeout(() => handlePlayerAway(session!.name, clientID), Session.PLAYER_AWAY_DURATION_MS + 100);
+                setTimeout(() => handlePlayerAway(sessionName, clientID), Session.PLAYER_AWAY_DURATION_MS + 100);
             }
 
             emitStateUpdate(session.name);
@@ -517,7 +517,7 @@ export function emitStateUpdate(sessionName: string, socket?: Socket) {
 }
 
 // send a client every signature that it doesn't already have
-export function emitSignaturesUpdate(sessionName: string, socket: Socket, signatureVersions: SignatureVersions = {}) {
+export function emitSignaturesUpdate(sessionName: string, socket: Socket, signatureVersions: SignatureVersions) {
     let session = getSession(sessionName);
     if (!session) {
         return;

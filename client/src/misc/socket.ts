@@ -1,3 +1,4 @@
+
 import { ActionResult, ClientSocket, PlayerSocket, ReservedEvent, ServerSocket } from "jparty-shared";
 import { useSyncExternalStore } from "react";
 import { io } from "socket.io-client";
@@ -44,8 +45,8 @@ interface ClockSample {
     offsetMs: number
 }
 
-// estimate the offset between the server's clock and this client's clock. we never stop doing this, because the first few samples are taken
-// while the page is still busy loading. those aren't very accurate, and the fairness of the buzzer depends on this being accurate
+// estimate the offset between the server's clock and this client's clock. the fairness of the buzzer depends on this, and the first few samples
+// aren't very accurate because the page is still busy loading. so we keep sampling for as long as we're connected
 const CLOCK_SYNC_INTERVAL_MS = 3000;
 const CLOCK_SYNC_BURST_DELAYS_MS = [0, 200, 400, 800];
 const MAX_CLOCK_SAMPLES = 20;
@@ -85,8 +86,8 @@ export function estimateServerTimeMs(clientTimeMs: number) {
 // dead connection detection
 // =================
 
-// a phone that loses its network usually isn't told about it: the socket still looks connected but nothing gets through. since we're always
-// syncing our clock we should be hearing back from the server regularly, so if we don't: start over with a new connection
+// when a phone loses its network, the socket still looks connected but nothing gets through. syncing our clock means we should be hearing
+// from the server regularly, so if we don't: start over with a new connection
 const CONNECTION_CHECK_INTERVAL_MS = 1000;
 const MAX_SILENCE_DURATION_MS = 7000;
 const MAX_SILENCE_AFTER_SLEEP_DURATION_MS = 2500;

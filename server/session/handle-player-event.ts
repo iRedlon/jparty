@@ -6,23 +6,24 @@ import {
 import { Socket } from "socket.io";
 
 import { playAudio, playVoiceLine, preloadClueVoiceLines, preloadRoundVoiceLines } from "./audio.js";
+import { Session } from "./session.js";
 import { TelemetryEvent, sendTelemetryEvent } from "../misc/telemetry.js";
 import {
-    attemptAccelerateWindowOpen, attemptReconnectPlayer, broadcastSignature, emitPlayerResponsesUpdate, emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, handleDisconnect, joinSession,
-    restartTimeout, showAnnouncement, startPositionChangeAnimation, startTimeout, stopTimeout, updateLeaderboard
+    attemptAccelerateWindowOpen, attemptReconnectPlayer, broadcastSignature, emitPlayerResponsesUpdate, emitServerError, emitStateUpdate,
+    emitTriviaRoundUpdate, getSession, handleDisconnect, joinSession, restartTimeout, showAnnouncement, startPositionChangeAnimation,
+    startTimeout, stopTimeout, updateLeaderboard
 } from "./session-utils.js";
-import { Session } from "./session.js";
 import { io } from "../controller.js";
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatText, validatePlayerName } from "../misc/text-utils.js";
 
 // used any time we want to make sure a voice line waits for the end of a sound effect before starting
 const VOICE_DELAY_MS = 1000;
+const WAGER_BONUS_VOICE_DELAY_MS = 1250;
+const ALL_WAGER_VOICE_DELAY_MS = 1000;
 
 // let the board get out of the way, so that we name a category just as it shows up on screen
 const CLUE_SELECTION_VOICE_DELAY_MS = 400;
-const WAGER_BONUS_VOICE_DELAY_MS = 1250;
-const ALL_WAGER_VOICE_DELAY_MS = 1000;
 
 function handleConnect(socket: Socket, sessionName: string, clientID: string, playerName: string, callback: PlayerSocketCallback[PlayerSocket.Connect]) {
     sessionName = formatText(sessionName.toLowerCase());
@@ -451,14 +452,14 @@ function finishBuzzWindow(sessionName: string) {
     startTimeout(sessionName, SessionTimeoutType.ReadingClueDecision, () => finishRevealClueDecision(sessionName, showCorrectAnswer));
 }
 
-function handleBuzz(socket: Socket, sessionName: string, windowID?: number, tapTimeMs?: number) {
+function handleBuzz(socket: Socket, sessionName: string, windowID: number, tapTimeMs: number) {
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.ClueTossup)) {
         return false;
     }
 
     // this buzz was meant for a previous clue
-    if ((windowID !== undefined) && (windowID !== session.windowID)) {
+    if (windowID !== session.windowID) {
         return false;
     }
 
@@ -499,38 +500,33 @@ function finishTossupWindow(sessionName: string) {
     }
 }
 
-function handleUpdateResponse(socket: Socket, sessionName: string, response: string, windowID?: number) {
+function handleUpdateResponse(socket: Socket, sessionName: string, response: string, windowID: number) {
+    let session = getSession(sessionName);
+    if (!session || !session.canRespond(socket.id) || (typeof response !== "string")) {
+        return;
+    }
+
+    // this response was meant for a previous window
+    if (windowID !== session.windowID) {
+        return;
+    }
+
+    session.updateResponse(socket.id, response.toLowerCase());
+    emitPlayerResponsesUpdate(sessionName, socket.id);
+}
+
+// the final response is included with its submission, so it doesn't matter if any of the updates leading up to it went missing
+function handleSubmitResponse(socket: Socket, sessionName: string, response: string, windowID: number) {
     let session = getSession(sessionName);
     if (!session || !session.canRespond(socket.id) || (typeof response !== "string")) {
         return false;
     }
 
-    // this response was meant for a previous window
-    if ((windowID !== undefined) && (windowID !== session.windowID)) {
+    if (windowID !== session.windowID) {
         return false;
     }
 
     session.updateResponse(socket.id, response.toLowerCase());
-    emitPlayerResponsesUpdate(sessionName, socket.id);
-
-    return true;
-}
-
-// the final response is included with its submission, so it doesn't matter if any of the updates leading up to it went missing
-function handleSubmitResponse(socket: Socket, sessionName: string, response?: string, windowID?: number) {
-    let session = getSession(sessionName);
-    if (!session || !session.canRespond(socket.id)) {
-        return false;
-    }
-
-    if ((windowID !== undefined) && (windowID !== session.windowID)) {
-        return false;
-    }
-
-    if (typeof response === "string") {
-        session.updateResponse(socket.id, response.toLowerCase());
-    }
-
     session.submitResponse(socket.id);
     emitStateUpdate(sessionName);
 
