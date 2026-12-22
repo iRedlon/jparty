@@ -15,7 +15,7 @@
         "@tsparticles/engine": "^4.6.0",
         "@tsparticles/react": "^4.6.0",
         "@tsparticles/slim": "^4.6.0",
-        "@types/node": "^20.19.43",
+        "@types/node": "~22.9.3",
         "@types/react": "^18.3.33",
         "@types/react-dom": "^18.3.7",
         "@types/react-transition-group": "^4.4.12",
