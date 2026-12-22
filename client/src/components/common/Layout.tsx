@@ -33,7 +33,7 @@ interface LayoutContextData {
 export const LayoutContext = createContext<LayoutContextData>({} as any);
 
 export default function Layout() {
-    const [debugMode, setDebugMode] = useState(process.env.NODE_ENV === "development");
+    const [debugMode, setDebugMode] = useState(import.meta.env.DEV);
     const [isSpectator, setIsSpectator] = useState(false);
     const [isPlayer, setIsPlayer] = useState(isQAPlayer || isMobile || !!joinSessionName || localStorage[LocalStorageKey.IsPlayer]);
     const [sessionName, setSessionName] = useState("");
