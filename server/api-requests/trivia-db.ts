@@ -6,7 +6,7 @@ import { MongoClient } from "mongodb";
 import { getTestCategorySchema, getTestFinalClueSchema } from "./test-trivia-data";
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 export const TRIVIA_DB_NAME = process.env.TRIVIA_DB_NAME || "trivia";
 export const CATEGORY_COLLECTION_NAME = "categories";

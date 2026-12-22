@@ -2,7 +2,7 @@
 import dotenv from "dotenv";
 import { getTimeStamp } from "jparty-shared";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 // label for easier log searching
 export enum LogCategory {

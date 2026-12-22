@@ -9,7 +9,7 @@ import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log
 const CLUE_DECISION_ATTEMPT_DURATION_MS = 3500;
 const CLUE_DECISION_TOTAL_DURATION_MS = 6000;
 
-const CLUE_DECISION_MODEL = "gpt-5.4-nano";
+const CLUE_DECISION_MODEL = "gpt-6-luna";
 
 const CLUE_DECISION_INSTRUCTIONS = 
 `You judge a player's response to a trivia clue. You will receive the clue, its correct answer, and the player's response. Reply with exactly one of: "correct", "incorrect", "needs more detail".
@@ -21,7 +21,7 @@ const CLUE_DECISION_INSTRUCTIONS =
 
 Judge as harshly as a TV game show host would; the goal is to identify if the player genuinely knew the correct answer.`;
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const openai = process.env.OPENAI_SECRET_KEY ? new OpenAI({ apiKey: process.env.OPENAI_SECRET_KEY }) : undefined;
 

@@ -102,7 +102,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 ## _[Host Voice](../client/src/misc/audio.ts)_
 - Voice lines are spoken aloud by the host computer throughout the game. Most importantly, this voice reads out the clues but also filler lines like "correct" or "that's a bonus, you get to wager, etc."
 - There are two TTS systems in use in jparty: the first is API-requested OpenAI TTS with a very realistic sounding voice. This service costs money per request and is enabled/disabled with an environment variable
-- OpenAI TTS audio is streamed to the host through the server (see [tts.ts](../server/api-requests/tts.ts)), so playback can begin before the whole file is generated
+- OpenAI TTS audio is streamed to the host through the server (see [tts.ts](../server/api-requests/tts.ts)), so playback can begin before the whole file is generated. It uses the Realtime API, a conversational model that's instructed to read each line word for word, so preloaded lines are checked against its transcript to make sure it didn't improvise
 - The second is the built-in browser screen reader. This TTS is actually pretty good in terms of pronunciation, but is still very robotic. We support it because it's free and not API requested so if the API needs to be disabled or is otherwise not working for any reason: we can easily fall back on the screen reader
 - OpenAI voice lines are [preloaded](../server/api-requests/tts.ts) whenever we know what's coming: category names and clue selections at the start of a round, and the clue and its answer as soon as it's selected. Anything else is streamed when it's time to speak it
 - If an OpenAI voice line doesn't start within a few seconds, the built-in browser voice takes over

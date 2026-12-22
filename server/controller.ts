@@ -17,7 +17,7 @@ import handlePlayerEvent, { handlePlayerAction } from "./session/handle-player-e
 import { getSession, handleAttemptReconnect, handleDisconnect, sessions } from "./session/session-utils.js";
 //import { resetLeaderboard } from "./api-requests/leaderboard-db.js";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const app = express();
 const server = createServer(app);

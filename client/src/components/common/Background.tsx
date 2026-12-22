@@ -1,12 +1,17 @@
 
-import Particles, { initParticlesEngine } from "@tsparticles/react";
-import { loadTextShape } from "@tsparticles/shape-text";
+import type { Engine, ISourceOptions } from "@tsparticles/engine";
+import Particles, { ParticlesProvider } from "@tsparticles/react";
 import { loadSlim } from "@tsparticles/slim";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 
 import {
     BACKGROUND_THEME_CHANGE_EVENT, BACKGROUND_THEME_COLORS, BackgroundTheme, getBackgroundParticlesEnabled, getBackgroundTheme
 } from "../../misc/background-theme";
+
+// this needs to be the same function on every render
+async function initParticles(engine: Engine) {
+    await loadSlim(engine);
+}
 
 export default function Background() {
     const [theme, setTheme] = useState(getBackgroundTheme());
@@ -15,11 +20,6 @@ export default function Background() {
     const isKaleidoscope = theme === BackgroundTheme.Kaleidoscope;
 
     useEffect(() => {
-        initParticlesEngine(async (engine) => {
-            await loadSlim(engine);
-            await loadTextShape(engine);
-        });
-
         const handleThemeChange = () => {
             setTheme(getBackgroundTheme());
             setParticlesEnabled(getBackgroundParticlesEnabled());
@@ -44,70 +44,76 @@ export default function Background() {
 
     const themeColors = BACKGROUND_THEME_COLORS[theme];
 
+    // the particles restart whenever these change
+    const particlesOptions = useMemo<ISourceOptions>(() => ({
+        fpsLimit: 120,
+        background: {
+            color: {
+                value: themeColors.backgroundColor,
+            },
+        },
+        particles: {
+            number: {
+                value: 16,
+                density: {
+                    enable: true,
+                    width: 1920,
+                    height: 1080
+                }
+            },
+            paint: {
+                fill: {
+                    enable: true,
+                    color: {
+                        value: themeColors.accentColor,
+                    }
+                }
+            },
+            shape: {
+                type: "square",
+            },
+            move: {
+                direction: "none",
+                enable: true,
+                outModes: {
+                    default: "out",
+                },
+                speed: 2,
+                straight: false
+            },
+            size: {
+                value: {
+                    min: 150,
+                    max: 200,
+                },
+                animation: {
+                    startValue: "random",
+                    enable: true,
+                    speed: 20
+                }
+            },
+            opacity: {
+                value: {
+                    min: 0.3,
+                    max: 0.5,
+                },
+                animation: {
+                    startValue: "random",
+                    enable: true,
+                    speed: 0.2
+                }
+            }
+        },
+        detectRetina: true
+    }), [themeColors]);
+
     return (
         <div className={isKaleidoscope ? "kaleidoscope-background" : "solid-background"}
             style={isKaleidoscope ? undefined : { backgroundColor: themeColors.backgroundColor }}>
 
-            {!isKaleidoscope && particlesEnabled && <Particles
-                key={theme}
-                id={"tsparticles"}
-                options={{
-                    fpsLimit: 120,
-                    background: {
-                        color: {
-                            value: themeColors.backgroundColor,
-                        },
-                    },
-                    particles: {
-                        number: {
-                            value: 16,
-                            density: {
-                                enable: true,
-                                width: 1920,
-                                height: 1080
-                            }
-                        },
-                        color: {
-                            value: themeColors.accentColor,
-                        },
-                        shape: {
-                            type: "square",
-                        },
-                        move: {
-                            direction: "none",
-                            enable: true,
-                            outModes: {
-                                default: "out",
-                            },
-                            speed: 2,
-                            straight: false
-                        },
-                        size: {
-                            value: {
-                                min: 150,
-                                max: 200,
-                            },
-                            animation: {
-                                startValue: "random",
-                                enable: true,
-                                speed: 20
-                            }
-                        },
-                        opacity: {
-                            value: {
-                                min: 0.3,
-                                max: 0.5,
-                            },
-                            animation: {
-                                startValue: "random",
-                                enable: true,
-                                speed: 0.2
-                            }
-                        }
-                    },
-                    detectRetina: true
-                }}
-            />}
+            {!isKaleidoscope && particlesEnabled && <ParticlesProvider init={initParticles}>
+                <Particles key={theme} id={"tsparticles"} options={particlesOptions} />
+            </ParticlesProvider>}
         </div>
     )
 };

@@ -210,7 +210,7 @@ export default function MenuPanel_Settings({
       options.push(
         masculine
           ? { value: VoiceType.ModernMasculine, label: "OpenAI Echo" }
-          : { value: VoiceType.ModernFeminine, label: "OpenAI Nova" }
+          : { value: VoiceType.ModernFeminine, label: "OpenAI Marin" }
       );
     }
 

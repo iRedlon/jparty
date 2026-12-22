@@ -9,7 +9,7 @@ import { debugLog, LogCategory, LogVerbosity } from "../misc/log";
 const MONGO_LEADERBOARD_DB_NAME = "leaderboard";
 const MONGO_LEADERBOARD_STATS_COLLECTION_NAME = "stats";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const client: MongoClient | undefined = process.env.MONGO_CONNECTION_STRING ? new MongoClient(process.env.MONGO_CONNECTION_STRING) : undefined;
 const useFakeLeaderboard = !!process.env.DEBUG_MODE || !client;

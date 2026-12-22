@@ -14,7 +14,7 @@ const J_ARCHIVE_USER_AGENT = "jparty-trivia-db-updater (jparty.io)";
 const FIRST_JEOPARDY_SEASON_YEAR = 1983;
 const IMAGE_CLUE_KEYWORDS = ["seen here", "pictured here", "featured here", "shown here", "heard here"];
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const client: MongoClient | undefined = process.env.MONGO_CONNECTION_STRING ? new MongoClient(process.env.MONGO_CONNECTION_STRING) : undefined;
 

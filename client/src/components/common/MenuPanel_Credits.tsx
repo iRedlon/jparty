@@ -111,11 +111,11 @@ export default function MenuPanel_Credits() {
               </CreditRow>
 
               <CreditRow label="Clue Decisions">
-                <Text>OpenAI gpt-5.4-nano</Text>
+                <Text>OpenAI gpt-6-luna</Text>
               </CreditRow>
 
               <CreditRow label="Host Voices">
-                <Text>OpenAI tts-1</Text>
+                <Text>OpenAI gpt-realtime-2.1-mini</Text>
               </CreditRow>
 
               <CreditRow label="Music">
