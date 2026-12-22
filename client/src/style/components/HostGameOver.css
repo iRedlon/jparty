@@ -3,7 +3,7 @@
 .session-state-appear #game-over-box,
 .session-state-enter #game-over-box {
     animation-name: slide-from-top;
-    animation-duration: 1s;
+    animation-duration: 0.6s;
     animation-delay: 50ms;
     animation-timing-function: ease-in-out;
     animation-fill-mode: both;
@@ -11,7 +11,7 @@
 
 .session-state-exit #game-over-box {
     animation-name: slide-from-top;
-    animation-duration: 1s;
+    animation-duration: 0.4s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -22,7 +22,7 @@
 .session-state-appear .scoreboard-player-box.even,
 .session-state-enter .scoreboard-player-box.even {
     animation-name: slide-from-left;
-    animation-duration: 1s;
+    animation-duration: 0.6s;
     animation-delay: 50ms;
     animation-timing-function: ease-in-out;
     animation-fill-mode: both;
@@ -30,7 +30,7 @@
 
 .session-state-exit .scoreboard-player-box.even {
     animation-name: slide-from-left;
-    animation-duration: 1s;
+    animation-duration: 0.4s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -41,7 +41,7 @@
 .session-state-appear .scoreboard-player-box.odd,
 .session-state-enter .scoreboard-player-box.odd {
     animation-name: slide-from-right;
-    animation-duration: 1s;
+    animation-duration: 0.6s;
     animation-delay: 50ms;
     animation-timing-function: ease-in-out;
     animation-fill-mode: both;
@@ -50,7 +50,7 @@
 .session-state-exit 
 .scoreboard-player-box.odd {
     animation-name: slide-from-right;
-    animation-duration: 1s;
+    animation-duration: 0.4s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;

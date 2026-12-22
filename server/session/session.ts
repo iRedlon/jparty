@@ -97,6 +97,7 @@ export class Session {
     voiceSpeed: number;
     currentVoiceLine: string;
     currentVoiceLineFinished: boolean;
+    plannedVoiceLines: Map<string, string>;
 
     // clue selection info
     gameStarterID: SocketID;
@@ -155,6 +156,7 @@ export class Session {
         this.displayingCorrectAnswer = false;
         this.currentVoiceLine = "";
         this.currentVoiceLineFinished = true;
+        this.plannedVoiceLines = new Map();
 
         this.gameStarterID = "";
         this.previousClueSelectorClientID = "";

@@ -4,8 +4,9 @@ import { TriviaClueDecision } from "./trivia-game-constants";
 
 // this estimate is quite generous. the client will always tell the server to cancel the timeout early once its utterance is complete anyway
 // that is to say, as long as we don't underestimate the voice duration, the timing will always be as smooth as it can possibly be
-// the base duration covers TTS stream startup latency, which happens after the server's timer has already started
-export const ESTIMATE_VOICE_DURATION_BASE_MS = 2500;
+// the client also lets us know when it starts speaking, which starts this estimate over again. so the base duration only needs to be long enough to cover
+// the time it takes to start, including falling back to another voice (see MODERN_VOICE_START_DEADLINE_MS)
+export const ESTIMATE_VOICE_DURATION_BASE_MS = 4500;
 export const ESTIMATE_VOICE_DURATION_MS_PER_CHARACTER = 120;
 
 export function getVoiceDurationMs(text: string) {

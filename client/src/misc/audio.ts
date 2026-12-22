@@ -1,5 +1,5 @@
 
-import { AudioType, DEFAULT_VOICE_SPEED, HostSocket, VoiceType, VolumeType } from "jparty-shared";
+import { AudioType, DEFAULT_VOICE_SPEED, getVoiceDurationMs, HostSocket, VoiceType, VolumeType } from "jparty-shared";
 
 import { socket } from "./socket";
 import { LocalStorageKey } from "./ui-constants";
@@ -474,7 +474,8 @@ function getSpeechSynthesisVoice(voiceType: VoiceType) {
     return getAutomaticClassicVoice(voiceType) || voices[0];
 }
 
-const SPEECH_SYNTHESIS_START_DELAY_MS = 1000;
+// browsers don't always manage to speak right after their last utterance was cancelled, so leave a small gap
+const SPEECH_SYNTHESIS_START_DELAY_MS = 250;
 
 // if the modern voice hasn't started talking by now, use the built-in voice instead of leaving everyone in silence
 const MODERN_VOICE_START_DEADLINE_MS = 3000;
@@ -484,6 +485,15 @@ let modernVoiceDeadlineTimeout: NodeJS.Timeout | undefined;
 
 // this changes whenever a voice line is started or stopped, so that an old voice line can tell that it's been replaced
 let currentVoiceID = 0;
+
+// the game waits for voice lines to finish, so its timers need to begin when we actually start speaking
+function emitVoiceStarted(voiceLine: string, voiceSpeed: number) {
+    socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, getVoiceDurationMs(voiceLine) / voiceSpeed / 1000);
+}
+
+function emitVoiceFinished(voiceLine: string) {
+    socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+}
 
 function stopVoiceInProgress() {
     currentVoiceID++;
@@ -543,10 +553,13 @@ export function playOpenAIVoice(voiceType: VoiceType, voiceLine: string, voiceSp
         playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed, 0);
     }
 
-    audio.onplaying = () => clearTimeout(modernVoiceDeadlineTimeout);
+    audio.onplaying = () => {
+        clearTimeout(modernVoiceDeadlineTimeout);
+        emitVoiceStarted(voiceLine, voiceSpeed);
+    }
 
     audio.onended = () => {
-        socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+        emitVoiceFinished(voiceLine);
     }
 
     // the API stream failed for some reason... fall back to the browser's built-in voice
@@ -585,7 +598,7 @@ function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: strin
 
     if (retryCount >= MAX_UTTERANCE_RETRIES) {
         clearInterval(utteranceStartedInterval);
-        socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+        emitVoiceFinished(voiceLine);
         return;
     }
 
@@ -597,10 +610,11 @@ function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: strin
     utterance.onstart = () => {
         utteranceStarted = true;
         clearInterval(utteranceStartedInterval);
+        emitVoiceStarted(voiceLine, voiceSpeed);
     }
     utterance.onend = () => {
         // this utterance has ended so our new duration should be... nothing cause we're done!
-        socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+        emitVoiceFinished(voiceLine);
     }
     utterance.onerror = (e) => {
         console.log(e);

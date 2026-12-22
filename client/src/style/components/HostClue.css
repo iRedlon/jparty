@@ -20,7 +20,7 @@
 .session-state-appear #category-box,
 .session-state-enter #category-box {
     animation-name: slide-from-left;
-    animation-duration: 1s;
+    animation-duration: 0.6s;
     animation-delay: 50ms;
     animation-timing-function: ease-in-out;
     animation-fill-mode: both;
@@ -28,7 +28,7 @@
 
 .session-state-exit #category-box {
     animation-name: slide-from-left;
-    animation-duration: 1s;
+    animation-duration: 0.4s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -39,7 +39,7 @@
 .question-box-appear,
 .question-box-enter {
     animation-name: slide-from-right;
-    animation-duration: 1s;
+    animation-duration: 0.6s;
     animation-delay: 50ms;
     animation-timing-function: ease-in-out;
     animation-fill-mode: both;
@@ -48,7 +48,7 @@
 .question-box-exit,
 .session-state-exit #question-box {
     animation-name: slide-from-right;
-    animation-duration: 1s;
+    animation-duration: 0.4s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;

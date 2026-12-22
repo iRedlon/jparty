@@ -5,7 +5,7 @@ import {
 } from "jparty-shared";
 import { Socket } from "socket.io";
 
-import { playAudio, playVoiceLine } from "./audio.js";
+import { playAudio, playVoiceLine, preloadClueVoiceLines, preloadRoundVoiceLines } from "./audio.js";
 import { TelemetryEvent, sendTelemetryEvent } from "../misc/telemetry.js";
 import {
     attemptAccelerateWindowOpen, attemptReconnectPlayer, broadcastSignature, emitPlayerResponsesUpdate, emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, handleDisconnect, joinSession,
@@ -18,6 +18,9 @@ import { formatText, validatePlayerName } from "../misc/text-utils.js";
 
 // used any time we want to make sure a voice line waits for the end of a sound effect before starting
 const VOICE_DELAY_MS = 1000;
+
+// let the board get out of the way, so that we name a category just as it shows up on screen
+const CLUE_SELECTION_VOICE_DELAY_MS = 400;
 const WAGER_BONUS_VOICE_DELAY_MS = 1250;
 const ALL_WAGER_VOICE_DELAY_MS = 1000;
 
@@ -122,6 +125,9 @@ async function handleStartGame(socket: Socket, sessionName: string, callback: Pl
     const didForceSelectFinalClue = attemptForceSelectFinalClue(sessionName);
     if (!didForceSelectFinalClue) {
         recursiveReadCategoryName(sessionName);
+
+        // we're already on our way to speaking the first category, so start with the one after that
+        preloadRoundVoiceLines(sessionName, 1);
     }
 }
 
@@ -327,10 +333,8 @@ function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: nu
     }
 
     session.setPlayersIdle();
-    emitStateUpdate(sessionName);
-
     session.selectClue(categoryIndex, clueIndex);
-    io.in(sessionName).emit(ServerSocket.SelectClue, categoryIndex, clueIndex);
+    preloadClueVoiceLines(sessionName);
 
     if (session.getCurrentClue()?.bonus !== TriviaClueBonus.AllWager) {
         playAudio(sessionName, AudioType.ClueSelected);
@@ -400,14 +404,20 @@ function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: nu
     // the clue selector has the slight advantage of knowing the category and clue value before everyone else... so we read it out to make sure everyone's on the same page
     // bonus clues are an exception to this rule, but the category and clue value info will be presented somehow else in those cases
     if (clue && !clue.bonus) {
+        io.in(sessionName).emit(ServerSocket.SelectClue, categoryIndex, clueIndex);
+
         session.readClueSelection();
-        playVoiceLine(sessionName, VoiceLineType.ReadClueSelection);
+        playVoiceLine(sessionName, VoiceLineType.ReadClueSelection, CLUE_SELECTION_VOICE_DELAY_MS);
 
         emitStateUpdate(sessionName);
 
         startTimeout(sessionName, SessionTimeoutType.ReadingClueSelection, handleSelectClueInternal);
-    } else {
+    }
+    else {
         handleSelectClueInternal();
+
+        // if this clue was selected automatically, the previous one is still on screen. let the bonus announcement take over before we replace it
+        io.in(sessionName).emit(ServerSocket.SelectClue, categoryIndex, clueIndex);
     }
 }
 
@@ -747,7 +757,6 @@ function finishRevealClueDecision(sessionName: string, showCorrectAnswer: boolea
         }
         else {
             session.resetClueSelection();
-            emitStateUpdate(sessionName);
 
             const didForceSelectFinalClue = attemptForceSelectFinalClue(sessionName);
             if (!didForceSelectFinalClue) {
@@ -794,7 +803,6 @@ async function finishRound(sessionName: string) {
 
     session.advanceRound();
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateReadingCategoryIndex, -1);
-    emitStateUpdate(sessionName);
 
     let announcement = session.isFinalRound() ? SessionAnnouncement.StartFinalRound : SessionAnnouncement.StartRound;
 
@@ -817,6 +825,10 @@ async function finishRound(sessionName: string) {
         }
     }
 
+    if (session.state !== SessionState.GameOver) {
+        preloadRoundVoiceLines(sessionName);
+    }
+
     showAnnouncement(sessionName, announcement, () => {
         let session = getSession(sessionName);
         if (!session) {
@@ -837,6 +849,9 @@ async function finishRound(sessionName: string) {
         startReadingCategoryNames(sessionName);
         recursiveReadCategoryName(sessionName);
     });
+
+    // the announcement needs to be on its way first, otherwise the next screen would start to show up before it
+    emitStateUpdate(sessionName);
 }
 
 function handleVoteToReverseDecision(socket: Socket, sessionName: string, responderID: SocketID) {

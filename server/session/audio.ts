@@ -7,11 +7,12 @@ import {
     PROMPT_CLUE_SELECTION_VOICE_LINES, QUOTED_LETTER_CATEGORY_VOICE_LINES, QUOTED_MULTIPLE_CATEGORY_VOICE_LINES, QUOTED_OTHER_CATEGORY_VOICE_LINES,
     QUOTED_WORD_CATEGORY_VOICE_LINES, READ_CLUE_SELECTION_VOICE_LINE, READ_FIRST_CATEGORY_NAME_VOICE_LINES, READ_LAST_CATEGORY_NAME_VOICE_LINES,
     READ_MIDDLE_CATEGORY_NAME_VOICE_LINES, REVEAL_ALL_WAGER_CATEGORY_VOICE_LINE, SECOND_WAGER_BONUS_VOICE_LINES, SESSION_ANNOUNCEMENT_VOICE_LINES,
-    SessionAnnouncement, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, TriviaClueBonus, VoiceLineType, VoiceLineVariable, WELCOME_VOICE_LINES,
+    SessionAnnouncement, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, TriviaCategory, TriviaClue, TriviaClueBonus, TriviaClueDecision, VoiceLineType, VoiceLineVariable, WELCOME_VOICE_LINES,
 } from "jparty-shared";
 
 import { getSession } from "./session-utils.js";
-import { shouldStreamVoiceAudio } from "../api-requests/tts.js";
+import { Session } from "./session.js";
+import { preloadVoiceAudio, shouldStreamVoiceAudio } from "../api-requests/tts.js";
 import { io } from "../controller.js";
 import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatSpokenVoiceLine, getQuotedCategoryTexts } from "../misc/text-utils.js";
@@ -33,15 +34,19 @@ function joinQuotedCategoryTexts(quotedTexts: string[]) {
     return `${quotedTexts.slice(0, -1).join(", ")} and ${quotedTexts[quotedTexts.length - 1]}`;
 }
 
-export async function playVoiceLine(sessionName: string, type: VoiceLineType, delayMs: number = 0) {
-    let session = getSession(sessionName);
-    if (!session) {
-        return;
-    }
+function getClueSelectionVoiceLine(category: TriviaCategory, clue: TriviaClue) {
+    const voiceLine = READ_CLUE_SELECTION_VOICE_LINE
+        .replace(VoiceLineVariable.CategoryName, category.name)
+        .replace(VoiceLineVariable.ClueValue, `${clue.value}`);
 
-    debugLog(LogCategory.Voice, `playing voice line of type: ${VoiceLineType[type]}`, LogVerbosity.Verbose);
+    return formatSpokenVoiceLine(voiceLine, VoiceLineType.ReadClueSelection);
+}
 
+// decide exactly what to say, using the current state of the session
+function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineType, readingCategoryIndex: number = session.readingCategoryIndex) {
     let voiceLine: string = "";
+
+    const readingCategoryName = session.getCurrentRound()?.categories[readingCategoryIndex]?.name;
 
     switch (type) {
         case VoiceLineType.ReadCategoryName:
@@ -51,7 +56,7 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
                     break;
                 }
 
-                if (session.readingCategoryIndex === 0) {
+                if (readingCategoryIndex === 0) {
                     voiceLine = getRandomChoiceNoRepeat(READ_FIRST_CATEGORY_NAME_VOICE_LINES);
 
                     if (session.roundIndex === 0) {
@@ -59,14 +64,14 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
                         voiceLine = getRandomChoiceNoRepeat(WELCOME_VOICE_LINES) + voiceLine;
                     }
                 }
-                else if (session.readingCategoryIndex === (currentRound.settings.numCategories - 1)) {
+                else if (readingCategoryIndex === (currentRound.settings.numCategories - 1)) {
                     voiceLine = getRandomChoiceNoRepeat(READ_LAST_CATEGORY_NAME_VOICE_LINES);
                 }
                 else {
                     voiceLine = getRandomChoiceNoRepeat(READ_MIDDLE_CATEGORY_NAME_VOICE_LINES);
                 }
 
-                const quotedTexts = getQuotedCategoryTexts(session.getReadingCategory()?.name || "");
+                const quotedTexts = getQuotedCategoryTexts(readingCategoryName || "");
                 if (quotedTexts.length > 1) {
                     voiceLine += `. ${getRandomChoiceNoRepeat(QUOTED_MULTIPLE_CATEGORY_VOICE_LINES)}`;
                 }
@@ -122,7 +127,7 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
                 const finalCluePosition = session.getCurrentRound()?.getFinalCluePosition();
                 if (finalCluePosition) {
                     debugLog(LogCategory.Voice, "early out. trying to prompt clue selection on the final clue", LogVerbosity.Verbose);
-                    return;
+                    break;
                 }
 
                 const currentCategory = session.getCurrentCategory();
@@ -143,7 +148,11 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
             break;
         case VoiceLineType.ReadClueSelection:
             {
-                voiceLine = READ_CLUE_SELECTION_VOICE_LINE;
+                const category = session.getCurrentCategory();
+                const clue = session.getCurrentClue();
+                if (category && clue) {
+                    return getClueSelectionVoiceLine(category, clue);
+                }
             }
             break;
         case VoiceLineType.ReadClue:
@@ -188,13 +197,11 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
     }
 
     if (!voiceLine) {
-        debugLog(LogCategory.Voice, "early out. no valid voice line", LogVerbosity.Verbose);
-        return;
+        return "";
     }
 
     voiceLine = voiceLine.replace(VoiceLineVariable.RoundNumber, `${session.roundIndex + 1}`);
 
-    const readingCategoryName = session.getReadingCategory()?.name;
     if (readingCategoryName) {
         voiceLine = voiceLine.replace(VoiceLineVariable.ReadingCategoryName, readingCategoryName);
 
@@ -236,14 +243,96 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
         }
     }
 
-    voiceLine = formatSpokenVoiceLine(voiceLine, type);
+    return formatSpokenVoiceLine(voiceLine, type);
+}
+
+// some voice lines are randomized, so we have to settle on what we're going to say in order to preload it
+function planVoiceLine(sessionName: string, session: Session, type: VoiceLineType, id: number, readingCategoryIndex?: number) {
+    const voiceLine = buildVoiceLine(sessionName, session, type, readingCategoryIndex);
+    session.plannedVoiceLines.set(`${type}:${id}`, voiceLine);
+
+    return voiceLine;
+}
+
+function takePlannedVoiceLine(session: Session, type: VoiceLineType) {
+    const id = (type === VoiceLineType.ReadCategoryName) ? session.getReadingCategory()?.id : session.getCurrentClue()?.id;
+    const key = `${type}:${id}`;
+
+    const voiceLine = session.plannedVoiceLines.get(key);
+    session.plannedVoiceLines.delete(key);
+
+    return voiceLine;
+}
+
+// get a head start on everything we already know we'll need to say in the current round
+export function preloadRoundVoiceLines(sessionName: string, firstCategoryIndex: number = 0) {
+    const session = getSession(sessionName);
+    const currentRound = session?.getCurrentRound();
+    if (!session || !currentRound || !shouldStreamVoiceAudio(session.voiceType)) {
+        return;
+    }
+
+    session.plannedVoiceLines.clear();
+
+    const voiceLines: string[] = [];
+
+    for (let categoryIndex = firstCategoryIndex; categoryIndex < currentRound.categories.length; categoryIndex++) {
+        voiceLines.push(planVoiceLine(sessionName, session, VoiceLineType.ReadCategoryName, currentRound.categories[categoryIndex].id, categoryIndex));
+    }
+
+    // clue selections are read aloud as soon as they're made. there's no time to load them by then, so be ready for all of them
+    for (let clueIndex = 0; clueIndex < currentRound.settings.numClues; clueIndex++) {
+        for (const category of currentRound.categories) {
+            const clue = category.clues[clueIndex];
+            if (clue && !clue.bonus) {
+                voiceLines.push(getClueSelectionVoiceLine(category, clue));
+            }
+        }
+    }
+
+    // these are shared between every game, so they usually won't need to be requested again
+    for (const decision of [TriviaClueDecision.Correct, TriviaClueDecision.Incorrect]) {
+        voiceLines.push(...TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES[decision].map(voiceLine => formatSpokenVoiceLine(voiceLine, VoiceLineType.RevealClueDecision)));
+    }
+
+    preloadVoiceAudio(session.voiceType, voiceLines);
+}
+
+// a clue was just selected. use the time before we start reading it to load everything we'll need to say about it
+export function preloadClueVoiceLines(sessionName: string) {
+    const session = getSession(sessionName);
+    const clue = session?.getCurrentClue();
+    if (!session || !clue || !shouldStreamVoiceAudio(session.voiceType)) {
+        return;
+    }
+
+    preloadVoiceAudio(session.voiceType, [
+        buildVoiceLine(sessionName, session, VoiceLineType.ReadClue),
+        planVoiceLine(sessionName, session, VoiceLineType.ShowCorrectAnswer, clue.id)
+    ]);
+}
+
+export function playVoiceLine(sessionName: string, type: VoiceLineType, delayMs: number = 0) {
+    let session = getSession(sessionName);
+    if (!session) {
+        return;
+    }
+
+    debugLog(LogCategory.Voice, `playing voice line of type: ${VoiceLineType[type]}`, LogVerbosity.Verbose);
+
+    const voiceLine = takePlannedVoiceLine(session, type) || buildVoiceLine(sessionName, session, type);
+    if (!voiceLine) {
+        debugLog(LogCategory.Voice, "early out. no valid voice line", LogVerbosity.Verbose);
+        return;
+    }
+
     session.setCurrentVoiceLine(voiceLine);
 
     debugLog(LogCategory.Voice, `final spoken voice line: \"${voiceLine}\"`, LogVerbosity.Verbose);
 
     const streamAudio = shouldStreamVoiceAudio(session.voiceType);
 
-    // a delay gives whatever sound is currently playing some room to breathe before the host starts talking over it
+    // a delay gives whatever is currently happening some room to breathe before the host starts talking over it
     const emitPlayVoice = () => {
         let session = getSession(sessionName);
         if (!session || (session.currentVoiceLine !== voiceLine)) {

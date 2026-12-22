@@ -18,7 +18,7 @@ import Timer from "../common/Timer";
 import { getSpeechSynthesisVoices, playAudio, playOpenAIVoice, playSpeechSynthesisVoice, setMusicEndingAfterCurrentTrack, subscribeToMuteState, isAudioMuted, unlockVoiceAudio } from "../../misc/audio";
 import { addMockSocketEventHandler, removeMockSocketEventHandler } from "../../misc/mock-socket";
 import { estimateClientTimeMs, socket } from "../../misc/socket";
-import { Layer } from "../../misc/ui-constants";
+import { HOST_TRANSITION_TIMEOUT_MS, Layer } from "../../misc/ui-constants";
 
 import "../../style/components/HostLayout.css";
 
@@ -355,12 +355,16 @@ export default function HostLayout() {
             <Flex height={"100vh"} width={"100vw"} alignContent={"center"} justifyContent={"center"}>
                 <Center zIndex={Layer.Bottom}>
                     <SwitchTransition>
-                        <CSSTransition key={componentState as HostComponentState} nodeRef={sessionStateRef} timeout={{ appear: 1050, enter: 1050, exit: 1000 }} classNames={"session-state"}
+                        <CSSTransition key={componentState as HostComponentState} nodeRef={sessionStateRef} timeout={HOST_TRANSITION_TIMEOUT_MS} classNames={"session-state"}
                             appear mountOnEnter unmountOnExit>
 
-                            <Box ref={sessionStateRef}>
-                                {HostComponent}
-                            </Box>
+                            {/* a screen that's on its way out is never rendered with new props. passing the context down from in here means that it'll keep showing
+                                exactly what it did when it started leaving, even though the session has already moved on without it */}
+                            <LayoutContext.Provider value={context}>
+                                <Box ref={sessionStateRef}>
+                                    {HostComponent}
+                                </Box>
+                            </LayoutContext.Provider>
                         </CSSTransition>
                     </SwitchTransition>
                 </Center>

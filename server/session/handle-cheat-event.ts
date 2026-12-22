@@ -2,7 +2,7 @@
 import { CheatSocket, HostServerSocket, ServerSocket, SessionAnnouncement, SessionState, SessionTimeoutType, TriviaClueBonus, TriviaClueDecision, VoiceLineType } from "jparty-shared";
 import { Socket } from "socket.io";
 
-import { playVoiceLine } from "./audio.js";
+import { playVoiceLine, preloadRoundVoiceLines } from "./audio.js";
 import { attemptForceSelectFinalClue, recursiveReadCategoryName, startReadingCategoryNames } from "./handle-player-event.js";
 import { Session } from "./session.js";
 import { emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, restartTimeout, showAnnouncement, startPositionChangeAnimation } from "./session-utils.js";
@@ -84,6 +84,8 @@ function handleSkipToRound(socket: Socket, sessionName: string, targetRoundIndex
             return;
         }
     }
+
+    preloadRoundVoiceLines(sessionName);
 
     showAnnouncement(sessionName, announcement, () => {
         let session = getSession(sessionName);

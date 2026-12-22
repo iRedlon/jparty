@@ -149,7 +149,7 @@ export default function ResponderInfo({ triviaClue, responder, responseType, sho
         }
     }
 
-    const timeout = responderInfoState === "none" ? 0 : 1000;
+    const timeout = responderInfoState === "none" ? 0 : 500;
 
     return (
         <SwitchTransition>
