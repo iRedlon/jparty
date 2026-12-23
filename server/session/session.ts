@@ -34,10 +34,6 @@ export class TimeoutInfo {
         return `${SessionTimeoutType[this.type]}-${this.id}`;
     }
 
-    getRemainingDurationMs() {
-        return Math.max(this.endTimeMs - Date.now(), 0);
-    }
-
     resetEndTimeMs() {
         this.endTimeMs = Date.now() + this.durationMs;
     }
@@ -486,11 +482,6 @@ export class Session {
         for (const playerID in this.players) {
             this.players[playerID].clearClueDecision();
         }
-    }
-
-    getPlayerPosition(playerID: SocketID) {
-        const sortedPlayerIDs = getSortedSessionPlayerIDs(this.players);
-        return sortedPlayerIDs.indexOf(playerID);
     }
 
     updatePlayerScore(playerID: SocketID, value: number, decision?: TriviaClueDecision, modifier: number = 1) {
@@ -984,10 +975,6 @@ export class Session {
         this.state = SessionState.GameOver;
         this.setPlayersIdle();
         this.stopAllTimeouts();
-    }
-
-    playAgain() {
-        this.state = SessionState.Lobby;
     }
 
     readCategoryNames() {

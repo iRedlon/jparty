@@ -9,13 +9,11 @@ import {
   TabList,
   TabPanels,
   Tab,
-  TabPanel,
   useDisclosure,
 } from "@chakra-ui/react";
 import { DEFAULT_VOICE_SPEED, HostServerSocket, SessionState, VoiceType } from "jparty-shared";
 import { useContext, useEffect, useState } from "react";
 
-import GameSettings from "./GameSettings";
 import { LayoutContext } from "../common/Layout";
 import MenuPanel_Credits from "../common/MenuPanel_Credits";
 import MenuPanel_Debug from "../common/MenuPanel_Debug";

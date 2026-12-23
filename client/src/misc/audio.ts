@@ -17,7 +17,6 @@ import BuzzMP3 from "../assets/buzz.mp3";
 import ClueResponseSubmittedMP3 from "../assets/clue-response-submitted.mp3";
 import WagerResponseSubmittedMP3 from "../assets/wager-response-submitted.mp3";
 import CorrectDecisionMP3 from "../assets/correct-decision.mp3";
-import IncorrectDecisionMP3 from "../assets/incorrect-decision.mp3";
 import ClueSelectedMP3 from "../assets/clue-selected.mp3";
 import FoundWagerBonusMP3 from "../assets/found-wager-bonus.mp3";
 import AllWagerCategoryRevealedMP3 from "../assets/all-wager-category-revealed.mp3";

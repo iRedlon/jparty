@@ -6,7 +6,6 @@ import { isMobile } from "react-device-detect";
 import { CSSTransition } from "react-transition-group";
 
 import { addMockSocketEventHandler, removeMockSocketEventHandler } from "../../misc/mock-socket";
-import { getClientID } from "../../misc/client-utils";
 import { estimateClientTimeMs, socket } from "../../misc/socket";
 import { Layer } from "../../misc/ui-constants";
 
