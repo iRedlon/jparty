@@ -209,7 +209,7 @@ export default function MenuPanel_Settings({
     if (!modernVoicesDisabled) {
       options.push(
         masculine
-          ? { value: VoiceType.ModernMasculine, label: "OpenAI Echo" }
+          ? { value: VoiceType.ModernMasculine, label: "OpenAI Cedar" }
           : { value: VoiceType.ModernFeminine, label: "OpenAI Marin" }
       );
     }
