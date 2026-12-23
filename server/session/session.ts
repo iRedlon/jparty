@@ -1,7 +1,7 @@
 
 import {
     AttemptReconnectResult, DEFAULT_VOICE_SPEED, getEnumSize, getRandomChoice, getSortedSessionPlayerIDs, getVoiceDurationMs, getWeightedRandomKey, Host, MAX_EARNED_REVERSAL_SCORE_FOR_LEADERBOARD,
-    getPresetGameSettings, Player, PlayerResponseType, PlayerState, SessionAnnouncement, SessionHosts, SessionPlayers, SessionState, SessionTimeoutType, SocketID,
+    getPresetGameSettings, parseWager, Player, PlayerResponseType, PlayerState, SessionAnnouncement, SessionHosts, SessionPlayers, SessionState, SessionTimeoutType, SocketID,
     TriviaClue, TriviaClueBonus, TriviaClueDecision, TriviaClueDecisionInfo, TriviaGame, TriviaGameSettings, TriviaGameSettingsPreset, VoiceType
 } from "jparty-shared";
 
@@ -183,6 +183,12 @@ export class Session {
         }
 
         for (const playerID in this.players) {
+            // this player left during the last game, so they shouldn't be part of the next one
+            if (this.players[playerID].queuedForDeletion) {
+                delete this.players[playerID];
+                continue;
+            }
+
             this.players[playerID].reset();
         }
     }
@@ -1014,8 +1020,9 @@ export class Session {
         this.displayingCorrectAnswer = false;
 
         for (const playerID in this.players) {
+            // we're done with the previous clue, so nothing needs this player's data anymore. delete them directly because our state might not have changed yet
             if (this.players[playerID].queuedForDeletion) {
-                this.deletePlayer(playerID);
+                delete this.players[playerID];
             }
         }
 
@@ -1023,9 +1030,8 @@ export class Session {
         this.previousResponderIDs = [];
     }
 
-    promptClueSelection(promptLowestScorePlayer: boolean = false) {
-        this.state = SessionState.PromptClueSelection;
-
+    // decide who gets to select the next clue, based on how the previous one went
+    updateClueSelector(promptLowestScorePlayer: boolean = false) {
         const connectedPlayerIDs = this.getConnectedPlayerIDs();
 
         // a player who earned this selection shouldn't lose it just because their connection dropped for a moment. if they don't make it back in time,
@@ -1062,6 +1068,11 @@ export class Session {
                 this.clueSelectorID = getRandomChoice(connectedPlayerIDs);
             }
         }
+    }
+
+    promptClueSelection(promptLowestScorePlayer: boolean = false) {
+        this.state = SessionState.PromptClueSelection;
+        this.updateClueSelector(promptLowestScorePlayer);
 
         // after all this, make sure we actually have a clue selector. if we don't: that probably means there are no connected players right now
         if (this.clueSelectorID && this.players[this.clueSelectorID]) {
@@ -1311,7 +1322,7 @@ export class Session {
                 break;
             case PlayerState.PromptWager:
                 {
-                    let wager = parseInt(response);
+                    let wager = parseWager(response);
 
                     if (isNaN(wager)) {
                         wager = 0;

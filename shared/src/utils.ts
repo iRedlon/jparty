@@ -32,6 +32,12 @@ export function getRandomChoiceNoRepeat<Type>(a: Type[]) {
     return a[index];
 }
 
+// people type wagers in all sorts of ways (i.e. "$2,000"). returns NaN if there's no number in there at all
+export function parseWager(text: string) {
+    const match = text.replace(/[$,\s]/g, "").match(/-?\d+/);
+    return match ? parseInt(match[0]) : NaN;
+}
+
 export function getWeightedRandomNum(distribution: Object) {
     return parseInt(getWeightedRandomKey(distribution));
 }

@@ -1,6 +1,6 @@
 
 import { Box, Button, Heading, Input, Text } from "@chakra-ui/react";
-import { Player, PlayerResponseType, PlayerSocket, ServerSocket, SessionState, SessionTimeoutType } from "jparty-shared";
+import { parseWager, Player, PlayerResponseType, PlayerSocket, ServerSocket, SessionState, SessionTimeoutType } from "jparty-shared";
 import { useContext, useEffect, useRef, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
@@ -116,12 +116,12 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
                         return false;
                     }
 
-                    const wager = parseInt(response);
+                    const wager = parseWager(response);
                     return isNaN(wager) || wager < player.minWager || wager > player.maxWager;
                 }
 
                 const getClampedWager = () => {
-                    const wager = parseInt(response);
+                    const wager = parseWager(response);
 
                     if (isNaN(wager)) {
                         return 0;

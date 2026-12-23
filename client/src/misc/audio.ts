@@ -481,6 +481,7 @@ const MODERN_VOICE_START_DEADLINE_MS = 3000;
 
 let speechSynthesisStartTimeout: NodeJS.Timeout | undefined;
 let modernVoiceDeadlineTimeout: NodeJS.Timeout | undefined;
+let utteranceRetryTimeout: NodeJS.Timeout | undefined;
 
 // this changes whenever a voice line is started or stopped, so that an old voice line can tell that it's been replaced
 let currentVoiceID = 0;
@@ -494,9 +495,21 @@ function emitVoiceFinished(voiceLine: string) {
     socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
 }
 
+// roughly how fast people read
+const SILENT_READING_BASE_MS = 1000;
+const SILENT_READING_MS_PER_CHARACTER = 65;
+
+// this voice line can't be spoken. the server would normally allow plenty of time for a voice to load and speak it, but nobody should have to sit
+// through that in silence. only wait for long enough to let everyone read it themselves
+function emitVoiceUnavailable(voiceLine: string) {
+    const readingDurationMs = SILENT_READING_BASE_MS + (voiceLine.length * SILENT_READING_MS_PER_CHARACTER);
+    socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, readingDurationMs / 1000);
+}
+
 function stopVoiceInProgress() {
     currentVoiceID++;
     clearTimeout(modernVoiceDeadlineTimeout);
+    clearTimeout(utteranceRetryTimeout);
 
     if (speechSynthesisStartTimeout) {
         clearTimeout(speechSynthesisStartTimeout);
@@ -512,7 +525,7 @@ function stopVoiceInProgress() {
         currentVoiceAudio = undefined;
     }
 
-    window.speechSynthesis.cancel();
+    window.speechSynthesis?.cancel();
 }
 
 const modernVoiceAudio = new Audio();
@@ -579,10 +592,11 @@ export function playOpenAIVoice(voiceType: VoiceType, voiceLine: string, voiceSp
     modernVoiceDeadlineTimeout = setTimeout(fallBackToBuiltInVoice, MODERN_VOICE_START_DEADLINE_MS);
 }
 
-let utteranceStarted = false;
-let utteranceStartedInterval: NodeJS.Timeout;
-
 const MAX_UTTERANCE_RETRIES = 3;
+
+// voices that aren't built into this device need to be loaded over the network, so they take longer to start speaking
+const LOCAL_UTTERANCE_RETRY_DELAY_MS = 500;
+const NETWORK_UTTERANCE_RETRY_DELAY_MS = 1500;
 
 export function playSpeechSynthesisVoice(voiceType: VoiceType, voiceLine: string, voiceSpeed: number = DEFAULT_VOICE_SPEED, startDelayMs: number = SPEECH_SYNTHESIS_START_DELAY_MS) {
     stopVoiceInProgress();
@@ -590,14 +604,14 @@ export function playSpeechSynthesisVoice(voiceType: VoiceType, voiceLine: string
 }
 
 function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: string, voiceSpeed: number, retryCount: number = 0) {
-    const voice = getSpeechSynthesisVoice(voiceType);
-    if (!voice) {
-        return;
-    }
+    // this also makes sure that a failed attempt can't start speaking later on
+    stopVoiceInProgress();
 
-    if (retryCount >= MAX_UTTERANCE_RETRIES) {
-        clearInterval(utteranceStartedInterval);
-        emitVoiceFinished(voiceLine);
+    const voiceID = currentVoiceID;
+    const voice = getSpeechSynthesisVoice(voiceType);
+
+    if (!voice || (retryCount >= MAX_UTTERANCE_RETRIES)) {
+        emitVoiceUnavailable(voiceLine);
         return;
     }
 
@@ -606,29 +620,44 @@ function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: strin
     utterance.volume = getEffectiveVolume(VolumeType.Voice, baseVolumes[VolumeType.Voice] ?? 1);
     utterance.voice = voice;
     utterance.rate = voiceSpeed;
+
+    let started = false;
+
+    // a cancelled utterance might still send us events. they have nothing to do with whatever replaced it
     utterance.onstart = () => {
-        utteranceStarted = true;
-        clearInterval(utteranceStartedInterval);
+        if (voiceID !== currentVoiceID) {
+            return;
+        }
+
+        started = true;
+        clearTimeout(utteranceRetryTimeout);
         emitVoiceStarted(voiceLine, voiceSpeed);
     }
     utterance.onend = () => {
         // this utterance has ended so our new duration should be... nothing cause we're done!
-        emitVoiceFinished(voiceLine);
+        if (voiceID === currentVoiceID) {
+            clearTimeout(utteranceRetryTimeout);
+            emitVoiceFinished(voiceLine);
+        }
     }
     utterance.onerror = (e) => {
+        if (voiceID !== currentVoiceID) {
+            return;
+        }
+
         console.log(e);
+
+        // if this failed before it even started, it's about to be retried
+        if (started) {
+            emitVoiceFinished(voiceLine);
+        }
     }
 
-    clearInterval(utteranceStartedInterval);
-    utteranceStartedInterval = setInterval(() => {
-        if (!utteranceStarted) {
-            // utterances randomly fail to start once in a while... not much I can do about an external API so just manually solving this
-            // by recursing in order to retry the failed voice line
-            playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed, retryCount + 1);
-        }
-    }, 500);
+    // utterances randomly fail to start once in a while... not much I can do about an external API so just manually solving this
+    // by recursing in order to retry the failed voice line
+    utteranceRetryTimeout = setTimeout(() => {
+        playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed, retryCount + 1);
+    }, voice.localService ? LOCAL_UTTERANCE_RETRY_DELAY_MS : NETWORK_UTTERANCE_RETRY_DELAY_MS);
 
-    utteranceStarted = false;
-    stopVoiceInProgress();
     window.speechSynthesis.speak(utterance);
 }

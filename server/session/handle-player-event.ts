@@ -303,6 +303,9 @@ export function attemptForceSelectFinalClue(sessionName: string) {
         // because this isn't a "real" clue selection, we may not have reset clue selection yet
         session.resetClueSelection();
 
+        // whoever would have been prompted to select this clue still needs to be the one who gets it, in case it's a wager
+        session.updateClueSelector();
+
         selectClue(sessionName, session.clueSelectorID, finalCluePosition.categoryIndex, finalCluePosition.clueIndex);
     }
 
