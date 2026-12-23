@@ -3,7 +3,7 @@
 .session-state-appear #category-box,
 .session-state-enter #category-box {
     animation-name: slide-from-top;
-    animation-duration: 0.6s;
+    animation-duration: 1s;
     animation-delay: 50ms;
     animation-timing-function: ease-in-out;
     animation-fill-mode: both;
@@ -11,7 +11,7 @@
 
 .session-state-exit #category-box {
     animation-name: slide-from-top;
-    animation-duration: 0.4s;
+    animation-duration: 0.75s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -22,7 +22,7 @@
 #wager-category-preamble {
     animation-name: fade-in;
     animation-duration: 0.5s;
-    animation-delay: 0.65s;
+    animation-delay: 1.05s;
     animation-fill-mode: both;
 }
 

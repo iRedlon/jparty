@@ -69,4 +69,4 @@ export const FEEDBACK_TYPE_DISPLAY_NAMES: Record<FeedbackType, string> = {
 // todo: make the game settings presets use a list like this
 
 // how long it takes for something to slide on or off of the host screen. these need to match the animation durations (and delays) in style/components
-export const HOST_TRANSITION_TIMEOUT_MS = { appear: 650, enter: 650, exit: 400 };
+export const HOST_TRANSITION_TIMEOUT_MS = { appear: 1050, enter: 1050, exit: 750 };
