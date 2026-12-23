@@ -44,7 +44,7 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
     const inputRef = useRef<HTMLInputElement>(null);
 
     // if we're the only one responding, there's nobody we need to stay in sync with. so we can start as soon as we're ready
-    const isSpotlightResponder = context.sessionPlayers[context.spotlightResponderID]?.clientID === player.clientID;
+    const isSpotlightResponder = context.sessionPlayers[context.spotlightResponderID]?.publicID === player.publicID;
     const canRespond = (isSpotlightResponder || isWindowOpen) && !submitted;
 
     // if we were already in the middle of responding, this will restore whatever our response was

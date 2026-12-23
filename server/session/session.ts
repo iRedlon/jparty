@@ -453,7 +453,7 @@ export class Session {
         for (const playerID in this.players) {
             const player = this.players[playerID];
 
-            if (player.score > 0) {
+            if ((player.score > 0) && !player.queuedForDeletion) {
                 solventPlayerIDs.push(playerID);
             }
         }
@@ -1347,6 +1347,11 @@ export class Session {
         }
 
         return numEligibleResponders;
+    }
+
+    // returns false if there's nobody left to respond. players who are only disconnected still count, because they might make it back in time
+    hasResponders() {
+        return this.currentResponderIDs.some(responderID => this.players[responderID] && !this.players[responderID].queuedForDeletion);
     }
 
     // returns false if everyone who's still here has already submitted their response

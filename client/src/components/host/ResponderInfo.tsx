@@ -104,8 +104,8 @@ export default function ResponderInfo({ triviaClue, responder, responseType, sho
                 decisionModifier = -1;
             }
 
-            // label our current state with responder client ID so we're forced to animate between each responder
-            responderInfoState = responder.clientID;
+            // label our current state with responder public ID so we're forced to animate between each responder
+            responderInfoState = responder.publicID;
             responderInfoBox = (
                 <Stack direction={"row"} justifyContent={"center"}>
                     <SwitchTransition>

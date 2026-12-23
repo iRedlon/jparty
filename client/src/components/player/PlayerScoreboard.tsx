@@ -6,7 +6,8 @@ import { PiCrownSimpleFill } from "react-icons/pi";
 
 import ClueDecisionInfo from "./ClueDecisionInfo";
 import { LayoutContext } from "../common/Layout";
-import { formatDollarValueString, getClientID, getScoreFontSize } from "../../misc/client-utils";
+import { formatDollarValueString, getScoreFontSize } from "../../misc/client-utils";
+import { getOwnPlayerID } from "../../misc/own-player";
 import { Layer } from "../../misc/ui-constants";
 
 import "../../style/components/PlayerScoreboard.css";
@@ -15,6 +16,7 @@ export default function PlayerScoreboard() {
     const context = useContext(LayoutContext);
 
     const sortedSessionPlayerIDs = getSortedSessionPlayerIDs(context.sessionPlayers);
+    const ownPlayerID = getOwnPlayerID(context.sessionPlayers);
     const numPlayers = sortedSessionPlayerIDs.length;
 
     const clueDecisionInfoArray = getSortedSessionPlayerIDs(context.sessionPlayers).map((playerID: SocketID) => {
@@ -23,7 +25,7 @@ export default function PlayerScoreboard() {
             return;
         }
 
-        return <ClueDecisionInfo key={player.clientID} playerID={playerID} />;
+        return <ClueDecisionInfo key={player.publicID} playerID={playerID} />;
     }).filter(el => !!el);
 
     return (
@@ -41,10 +43,10 @@ export default function PlayerScoreboard() {
                     // as the player scoreboard boxes animate, players with a higher score are rendered above those with a lower score
                     const zIndex = Layer.Bottom + (numPlayers - index);
 
-                    const isViewingPlayer = player.clientID === getClientID();
+                    const isViewingPlayer = playerID === ownPlayerID;
 
                     return (
-                        <Box key={`${player.clientID}-${player.positionChange}`}
+                        <Box key={`${player.publicID}-${player.positionChange}`}
                             className={"player-scoreboard-box"} style={{ "--height-change": heightChange } as React.CSSProperties}
                             height={heightEm} zIndex={zIndex}>
 

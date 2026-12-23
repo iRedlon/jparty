@@ -66,7 +66,12 @@ export interface PlayerResponses {
 }
 
 export class Player {
+    // identifies this player's device. this is private, because it's all somebody needs in order to reconnect as this player
     clientID: string;
+
+    // identifies this player to all of the other clients. unlike their socket ID, it stays the same when they reconnect
+    publicID: string;
+
     name: string;
     signatureImageBase64: string;
     signatureCanvasPath: any[];
@@ -89,6 +94,7 @@ export class Player {
     constructor(clientID: string, name: string) {
         this.connected = true;
         this.clientID = clientID;
+        this.publicID = Math.random().toString(36).slice(2);
         this.name = name;
         this.signatureImageBase64 = "";
         this.signatureCanvasPath = [];
@@ -130,11 +136,15 @@ export class Player {
         this.decided = false;
     }
 
-    clearResponses() {
-        this.responses = {
+    static getEmptyResponses(): PlayerResponses {
+        return {
             [PlayerResponseType.Clue]: "",
             [PlayerResponseType.Wager]: 0
-        }
+        };
+    }
+
+    clearResponses() {
+        this.responses = Player.getEmptyResponses();
 
         this.resetSubmission();
     }

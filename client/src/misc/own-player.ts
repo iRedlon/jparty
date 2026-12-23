@@ -1,7 +1,6 @@
 
 import { SessionPlayers, SocketID } from "jparty-shared";
 
-import { getClientID } from "./client-utils";
 import { socket } from "./socket";
 
 let lastKnownPlayerID: SocketID = "";
@@ -16,6 +15,4 @@ export function getOwnPlayerID(sessionPlayers: SessionPlayers): SocketID | undef
     if (sessionPlayers[lastKnownPlayerID]) {
         return lastKnownPlayerID;
     }
-
-    return Object.keys(sessionPlayers).find(playerID => sessionPlayers[playerID].clientID === getClientID());
 }

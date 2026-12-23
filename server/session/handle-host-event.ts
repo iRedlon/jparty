@@ -264,7 +264,7 @@ async function handleGenerateCustomGame(socket: Socket, sessionName: string, gam
 
 function handlePlayAgain(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
-    if (!session || (session.state !== SessionState.GameOver)) {
+    if (!session || (session.state !== SessionState.GameOver) || (session.currentAnnouncement !== undefined)) {
         return;
     }
 

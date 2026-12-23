@@ -1,13 +1,14 @@
 
 import {
     AttemptReconnectResult, ClientSocket, ClientSocketCallback, getSortedSessionPlayerIDs, HostServerSocket, LeaderboardType,
-    Player, ServerSocket, ServerSocketMessage, SessionAnnouncement, SessionPlayers, SessionState, SessionTimeoutType, SessionUpdate,
+    ServerSocket, ServerSocketMessage, SessionAnnouncement, SessionState, SessionTimeoutType, SessionUpdate,
     Signatures, SignatureVersions, SocketID, TriviaGameSettingsPreset, VoiceLineType, VoiceType
 } from "jparty-shared";
 
 import { Socket } from "socket.io";
 
 import { playVoiceLine } from "./audio.js";
+import { getClientPlayers, getClientTriviaRound } from "./client-view.js";
 import { Session } from "./session.js";
 import { addNewLeaderboardPlayer, getLeaderboardPlayers, getLeaderboardStats, recordLeaderboardGameStats } from "../api-requests/leaderboard-db.js";
 import { io } from "../controller.js";
@@ -87,7 +88,7 @@ export function joinSession(socket: Socket, sessionName: string, signatureVersio
     socket.emit(ServerSocket.UpdateSessionName, session.name);
 
     if (session.getCurrentRound() && (session.state !== SessionState.Lobby)) {
-        socket.emit(ServerSocket.UpdateTriviaRound, session.getCurrentRound());
+        socket.emit(ServerSocket.UpdateTriviaRound, getClientTriviaRound(session.getCurrentRound(), !!session.players[socket.id]));
         socket.emit(ServerSocket.SelectClue, session.categoryIndex, session.clueIndex);
     }
 
@@ -322,6 +323,9 @@ export function startPositionChangeAnimation(sessionName: string) {
     }, undefined, sessionName), POSITION_CHANGE_ANIMATION_DURATION_MS);
 }
 
+// if the database is having a rough time, don't let it hold up the end of the game for any longer than this
+const MAX_LEADERBOARD_UPDATE_WAIT_MS = 2000;
+
 export async function updateLeaderboard(sessionName: string) {
     let session = getSession(sessionName);
     if (!session) {
@@ -332,22 +336,42 @@ export async function updateLeaderboard(sessionName: string) {
         return;
     }
 
+    // scores are final now, so it's too late to reverse any decisions
     session.clearPlayerClueDecisions();
-    emitStateUpdate(sessionName);
 
+    // decide what we're going to save up front. it might take a while, and it can't be affected by a player leaving or a new game starting in the meantime
     const moneyEarned = Object.values(session.players).reduce((total, player) => total + Math.max(player.score, 0), 0);
-    await recordLeaderboardGameStats(moneyEarned);
+    const leaderboardPlayers = getSortedSessionPlayerIDs(session.players)
+        .map(playerID => session.players[playerID])
+        .filter(player => player.qualifiesForLeaderboard())
+        .map(player => ({ player: player, name: player.name, score: player.score }));
 
-    for (const playerID of getSortedSessionPlayerIDs(session.players)) {
-        const player = session.players[playerID];
-        if (!player || !player.qualifiesForLeaderboard()) {
-            continue;
+    const finishedGame = session.triviaGame;
+    const isSameGame = () => (getSession(sessionName) === session) && (session.triviaGame === finishedGame);
+
+    const addLeaderboardPlayers = async () => {
+        // these need to be added one at a time, from highest to lowest score, so that nobody claims a spot that's about to be taken from them
+        for (const { player, name, score } of leaderboardPlayers) {
+            const claimedSpot = await addNewLeaderboardPlayer(name, score, sessionName);
+
+            if (isSameGame()) {
+                player.claimedLeaderboardSpot = claimedSpot;
+            }
         }
-
-        await addNewLeaderboardPlayer(player, sessionName);
     }
 
-    emitStateUpdate(sessionName);
+    const updatePromise = Promise.all([recordLeaderboardGameStats(moneyEarned), addLeaderboardPlayers()])
+        .then(() => {
+            // if this took too long, the scoreboard is already on screen
+            if (isSameGame() && (session.state === SessionState.GameOver)) {
+                emitStateUpdate(sessionName);
+            }
+        })
+        .catch(e => console.error(e));
+
+    let timeout;
+    await Promise.race([updatePromise, new Promise(resolve => timeout = setTimeout(resolve, MAX_LEADERBOARD_UPDATE_WAIT_MS))]);
+    clearTimeout(timeout);
 }
 
 export function updateVoiceDuration(sessionName: string, voiceLine: string, durationMs: number) {
@@ -506,6 +530,11 @@ export function showAnnouncement(sessionName: string, announcement: SessionAnnou
     });
 }
 
+// a client that switched from host to player is only treated as a player from then on
+function getHostOnlyIDs(session: Session) {
+    return Object.keys(session.hosts).filter(hostID => !session.players[hostID]);
+}
+
 // update every client in this session, or just one of them if a socket is provided
 export function emitStateUpdate(sessionName: string, socket?: Socket) {
     let session = getSession(sessionName);
@@ -513,15 +542,23 @@ export function emitStateUpdate(sessionName: string, socket?: Socket) {
         return;
     }
 
-    // signatures don't belong in here (see emitSignaturesUpdate). this message is sent constantly, so it needs to stay small
-    const players: SessionPlayers = {};
-    for (const playerID in session.players) {
-        players[playerID] = { ...session.players[playerID], signatureImageBase64: "", signatureCanvasPath: [] as any[] } as Player;
+    const getSessionUpdate = (viewingPlayerID?: SocketID): SessionUpdate => {
+        return { state: session.state, spotlightResponderID: session.spotlightResponderID, players: getClientPlayers(session.players, viewingPlayerID) };
     }
 
-    const sessionUpdate: SessionUpdate = { state: session.state, spotlightResponderID: session.spotlightResponderID, players: players };
+    if (socket) {
+        socket.emit(ServerSocket.UpdateSession, getSessionUpdate(session.players[socket.id] ? socket.id : undefined));
+        return;
+    }
 
-    (socket || io.in(sessionName)).emit(ServerSocket.UpdateSession, sessionUpdate);
+    const hostIDs = getHostOnlyIDs(session);
+    if (hostIDs.length) {
+        io.to(hostIDs).emit(ServerSocket.UpdateSession, getSessionUpdate());
+    }
+
+    for (const playerID in session.players) {
+        io.to(playerID).emit(ServerSocket.UpdateSession, getSessionUpdate(playerID));
+    }
 }
 
 // send a client every signature that it doesn't already have
@@ -533,14 +570,14 @@ export function emitSignaturesUpdate(sessionName: string, socket: Socket, signat
 
     const signatures: Signatures = {};
     for (const player of Object.values(session.players)) {
-        if (player.signatureVersion && (player.signatureVersion !== signatureVersions[player.clientID])) {
-            signatures[player.clientID] = { version: player.signatureVersion, imageBase64: player.signatureImageBase64 };
+        if (player.signatureVersion && (player.signatureVersion !== signatureVersions[player.publicID])) {
+            signatures[player.publicID] = { version: player.signatureVersion, imageBase64: player.signatureImageBase64 };
         }
     }
 
     // nobody but the player who drew a signature needs its canvas path, which allows them to keep editing it
     const player = session.players[socket.id];
-    const canvasPath = (player && signatures[player.clientID]) ? player.signatureCanvasPath : undefined;
+    const canvasPath = (player && signatures[player.publicID]) ? player.signatureCanvasPath : undefined;
 
     if (Object.keys(signatures).length) {
         socket.emit(ServerSocket.UpdateSignatures, signatures, canvasPath);
@@ -559,7 +596,7 @@ export function broadcastSignature(sessionName: string, playerID: SocketID) {
         return;
     }
 
-    const signatures: Signatures = { [player.clientID]: { version: player.signatureVersion, imageBase64: player.signatureImageBase64 } };
+    const signatures: Signatures = { [player.publicID]: { version: player.signatureVersion, imageBase64: player.signatureImageBase64 } };
 
     io.in(sessionName).except(playerID).emit(ServerSocket.UpdateSignatures, signatures);
     io.to(playerID).emit(ServerSocket.UpdateSignatures, signatures, player.signatureCanvasPath);
@@ -577,7 +614,10 @@ export function emitPlayerResponsesUpdate(sessionName: string, playerID: SocketI
         return;
     }
 
-    io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdatePlayerResponses, playerID, player.responses);
+    const hostIDs = getHostOnlyIDs(session);
+    if (hostIDs.length) {
+        io.to(hostIDs).emit(HostServerSocket.UpdatePlayerResponses, playerID, player.responses);
+    }
 }
 
 export function emitTriviaRoundUpdate(sessionName: string) {
@@ -586,7 +626,18 @@ export function emitTriviaRoundUpdate(sessionName: string) {
         return;
     }
 
-    io.in(sessionName).emit(ServerSocket.UpdateTriviaRound, session.getCurrentRound());
+    const currentRound = session.getCurrentRound();
+    const hostIDs = getHostOnlyIDs(session);
+    const playerIDs = Object.keys(session.players);
+
+    // emitting to an empty list of rooms would send this to every client on the server
+    if (hostIDs.length) {
+        io.to(hostIDs).emit(ServerSocket.UpdateTriviaRound, getClientTriviaRound(currentRound, false));
+    }
+
+    if (playerIDs.length) {
+        io.to(playerIDs).emit(ServerSocket.UpdateTriviaRound, getClientTriviaRound(currentRound, true));
+    }
 }
 
 export function emitClueYearRangeUpdate(sessionName: string, socket?: Socket) {

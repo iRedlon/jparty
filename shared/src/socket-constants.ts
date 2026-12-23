@@ -39,6 +39,7 @@ export interface SessionUpdate {
     players: SessionPlayers
 }
 
+// signatures are keyed by the public ID of the player who drew them
 export type SignatureVersions = Record<string, number>;
 export type Signatures = Record<string, { version: number, imageBase64: string }>;
 

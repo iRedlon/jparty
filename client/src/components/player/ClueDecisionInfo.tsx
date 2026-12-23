@@ -71,7 +71,7 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     }
 
     return (
-        <Box key={player.clientID} className={"child-box"} padding={"0.5em"} margin={"0.5em"}>
+        <Box key={player.publicID} className={"child-box"} padding={"0.5em"} margin={"0.5em"}>
             <Text wordBreak={"keep-all"}> "<i>{info.response}</i>" was {rulingString} {info.decision} {clueValueString}</Text>
 
             {canVoteToReverseDecision && !isConfirmingVote &&

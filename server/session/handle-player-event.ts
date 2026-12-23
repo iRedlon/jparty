@@ -193,6 +193,13 @@ function promptResponse(sessionName: string, responseType: PlayerResponseType, .
     }
 
     session.promptResponse(responseType, ...responderIDs);
+
+    // don't make everyone sit through a response window that nobody can respond to
+    if (!session.hasResponders()) {
+        runWithErrorHandling(() => finishResponseWindow(sessionName), undefined, sessionName);
+        return;
+    }
+
     startTimeout(sessionName, SessionTimeoutType.ResponseWindow, () => finishResponseWindow(sessionName));
 
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateNumSubmittedResponders, 0, responderIDs.length);
@@ -388,9 +395,17 @@ function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: nu
                             return;
                         }
 
+                        const solventPlayerIDs = session.getSolventPlayerIDs();
+
+                        // nobody has any money to wager, so all that's left to do is show everyone the clue
+                        if (!solventPlayerIDs.length) {
+                            readClue(sessionName);
+                            return;
+                        }
+
                         playAudio(sessionName, AudioType.AllWagerCategoryRevealed);
                         playVoiceLine(sessionName, VoiceLineType.RevealAllWagerCategory, ALL_WAGER_VOICE_DELAY_MS);
-                        promptResponse(sessionName, PlayerResponseType.Wager, ...session.getSolventPlayerIDs());
+                        promptResponse(sessionName, PlayerResponseType.Wager, ...solventPlayerIDs);
                     });
                 }
                 break;
@@ -408,7 +423,6 @@ function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: nu
         }
 
         emitStateUpdate(sessionName);
-        emitTriviaRoundUpdate(sessionName);
     }
 
     const clue = session.getCurrentClue();
@@ -423,10 +437,14 @@ function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: nu
 
         emitStateUpdate(sessionName);
 
+        // hosts don't know what's behind a clue until it's selected. make sure they have it before it's time to display it
+        emitTriviaRoundUpdate(sessionName);
+
         startTimeout(sessionName, SessionTimeoutType.ReadingClueSelection, handleSelectClueInternal);
     }
     else {
         handleSelectClueInternal();
+        emitTriviaRoundUpdate(sessionName);
 
         // if this clue was selected automatically, the previous one is still on screen. let the bonus announcement take over before we replace it
         io.in(sessionName).emit(ServerSocket.SelectClue, categoryIndex, clueIndex);
@@ -806,6 +824,18 @@ async function finishRound(sessionName: string) {
         return;
     }
 
+    if (session.isFinalRound()) {
+        playAudio(sessionName, AudioType.LongApplause);
+
+        // the host announces which leaderboard spot the winner claimed, so we need to know that before the game is officially over
+        await updateLeaderboard(sessionName);
+
+        // everybody could have left in the meantime
+        if (!getSession(sessionName)) {
+            return;
+        }
+    }
+
     session.advanceRound();
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateReadingCategoryIndex, -1);
 
@@ -813,15 +843,12 @@ async function finishRound(sessionName: string) {
 
     if (session.state === SessionState.GameOver) {
         announcement = SessionAnnouncement.GameOver;
-        playAudio(sessionName, AudioType.LongApplause);
 
         sendTelemetryEvent(TelemetryEvent.GameFinished, sessionName, {
             num_players: session.getConnectedPlayerIDs().length,
             game_duration_sec: session.getGameDurationSec(),
             session_duration_sec: session.getSessionDurationSec()
         });
-
-        await updateLeaderboard(sessionName);
     }
     else if (session.isFinalRound()) {
         const didForceSelectFinalClue = attemptForceSelectFinalClue(sessionName);

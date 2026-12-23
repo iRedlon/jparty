@@ -11,6 +11,7 @@ import HostLayout from "../host/HostLayout";
 import PlayerLayout from "../player/PlayerLayout";
 import { getClientID, joinSessionName } from "../../misc/client-utils";
 import { addMockSocketEventHandler, removeMockSocketEventHandler } from "../../misc/mock-socket";
+import { getOwnPlayerID } from "../../misc/own-player";
 import { isQAPlayer, updateQASessionName } from "../../misc/qa-dashboard";
 import { socket } from "../../misc/socket";
 import { LocalStorageKey } from "../../misc/ui-constants";
@@ -135,8 +136,8 @@ export default function Layout() {
         if (localStorage[LocalStorageKey.SessionName]) {
             // let the server know which signatures we have, so it doesn't need to send them again
             const signatureVersions: SignatureVersions = {};
-            for (const clientID in signaturesRef.current) {
-                signatureVersions[clientID] = signaturesRef.current[clientID].version;
+            for (const publicID in signaturesRef.current) {
+                signatureVersions[publicID] = signaturesRef.current[publicID].version;
             }
 
             socket.emit(ClientSocket.AttemptReconnect, localStorage[LocalStorageKey.SessionName], getClientID(), signatureVersions, (result: AttemptReconnectResult) => {
@@ -243,11 +244,12 @@ export default function Layout() {
         const signedSessionPlayers = cloneSessionPlayers(sessionPlayers);
 
         for (const player of Object.values(signedSessionPlayers)) {
-            player.signatureImageBase64 = signatures[player.clientID]?.imageBase64 || player.signatureImageBase64;
+            player.signatureImageBase64 = signatures[player.publicID]?.imageBase64 || player.signatureImageBase64;
+        }
 
-            if (player.clientID === getClientID()) {
-                player.signatureCanvasPath = signatureCanvasPath;
-            }
+        const ownPlayer = signedSessionPlayers[getOwnPlayerID(signedSessionPlayers) || ""];
+        if (ownPlayer) {
+            ownPlayer.signatureCanvasPath = signatureCanvasPath;
         }
 
         return signedSessionPlayers;
