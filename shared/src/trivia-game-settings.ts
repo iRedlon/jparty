@@ -259,7 +259,7 @@ export const PARTY_DOUBLE_ROUND_SETTINGS = new TriviaRoundSettings(TriviaRoundTy
 export const PARTY_FINAL_ROUND_SETTINGS = new TriviaRoundSettings(TriviaRoundType.Standard, 1, 1, 0,
     { [TriviaClueBonus.AllWager]: 1 });
 export const PARTY_ROUND_SETTINGS = [PARTY_SINGLE_ROUND_SETTINGS, PARTY_DOUBLE_ROUND_SETTINGS, PARTY_FINAL_ROUND_SETTINGS];
-export const PARTY_GAME_SETTINGS = new TriviaGameSettings(2020, TriviaGameSettings.MAX_CLUE_YEAR, TriviaGameDifficulty.Easy, 5, 15, 3, PARTY_ROUND_SETTINGS);
+export const PARTY_GAME_SETTINGS = new TriviaGameSettings(2010, TriviaGameSettings.MAX_CLUE_YEAR, TriviaGameDifficulty.Easy, 5, 15, 3, PARTY_ROUND_SETTINGS);
 
 // test game settings (use as a scratchpad for testing, only available in debug mode)
 export const TEST_SINGLE_ROUND_SETTINGS = new TriviaRoundSettings(TriviaRoundType.Standard, 1, 2, 500,

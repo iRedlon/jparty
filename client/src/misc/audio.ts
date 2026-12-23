@@ -167,17 +167,17 @@ const NEUTRAL_VOLUME = 0.5;
 const DEFAULT_VOLUME = NEUTRAL_VOLUME;
 
 const baseVolumes: { [key in VolumeType]?: number } = {
-    [VolumeType.Music]: 0.5,
+    [VolumeType.Music]: 0.25,
     [VolumeType.SoundEffects]: 0.75,
     [VolumeType.Voice]: 0.75
 };
 
 // override per-track if a particular mp3 is unusually loud or quiet
 const baseVolumeOverrides: { [key in AudioType]?: number } = {
-    [AudioType.GameMusic]: 0.05625,
-    [AudioType.GameMusic2]: 0.05625,
-    [AudioType.GameMusic3]: 0.05625,
-    [AudioType.ThinkingMusic]: 0.25,
+    [AudioType.GameMusic]: 0.028125,
+    [AudioType.GameMusic2]: 0.028125,
+    [AudioType.GameMusic3]: 0.028125,
+    [AudioType.ThinkingMusic]: 0.125,
     [AudioType.LongApplause]: 0.5,
     [AudioType.CorrectDecision]: 0.2,
     [AudioType.IncorrectDecision]: 0.2,

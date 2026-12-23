@@ -200,11 +200,14 @@ export default function PlayerLayout() {
             <PlayerMenu />
             <Box position={"fixed"} bottom={"4em"} right={"1em"} zIndex={Layer.Middle}>{ForceIdleButton()}</Box>
 
-            <Flex height={"100vh"} width={"100vw"} justifyContent={"center"} alignItems={"flex-start"} overflow={"auto"} sx={{ scrollbarGutter: "stable both-edges" }}>
+            {/* let the page itself scroll, instead of scrolling inside of this element. phones can get stuck at their old scroll position if an element
+                stops overflowing while it's scrolled down (i.e. switching from a long scoreboard to the buzzer)
+                the padding matches the width of the scrollbar (if there is one), so that everything stays centered */}
+            <Flex justifyContent={"center"} alignItems={"flex-start"} paddingLeft={"calc(100vw - 100%)"}>
                 <Center id={"foo"} margin={"2em"} zIndex={Layer.Bottom}>
                     <SwitchTransition>
                         <CSSTransition key={componentState as PlayerComponentState} nodeRef={sessionStateRef} timeout={0} classNames={"session-state"}
-                            appear mountOnEnter unmountOnExit>
+                            onEnter={() => window.scrollTo(0, 0)} appear mountOnEnter unmountOnExit>
 
                             <Box ref={sessionStateRef} width={isMobile ? "70vw" : "15vw"} minWidth={"18em"}>
                                 {PlayerComponent}

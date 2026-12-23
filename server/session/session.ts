@@ -992,6 +992,9 @@ export class Session {
 
     readCategoryNames() {
         this.state = SessionState.ReadingCategoryNames;
+
+        // we haven't gotten to the first category yet, it needs to be introduced first
+        this.readingCategoryIndex = -1;
         this.setPlayersIdle();
     }
 

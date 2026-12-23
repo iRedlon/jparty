@@ -4,6 +4,11 @@ body {
     user-select: none;
 }
 
+/* chakra makes the body white, which would cover up the background color on the root element */
+html body {
+    background-color: transparent;
+}
+
 .box {
     background-color: white;
     box-shadow: 7px 7px black;

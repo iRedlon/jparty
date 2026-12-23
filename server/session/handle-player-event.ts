@@ -126,9 +126,7 @@ async function handleStartGame(socket: Socket, sessionName: string, callback: Pl
     const didForceSelectFinalClue = attemptForceSelectFinalClue(sessionName);
     if (!didForceSelectFinalClue) {
         recursiveReadCategoryName(sessionName);
-
-        // we're already on our way to speaking the first category, so start with the one after that
-        preloadRoundVoiceLines(sessionName, 1);
+        preloadRoundVoiceLines(sessionName);
     }
 }
 
@@ -140,7 +138,7 @@ export function startReadingCategoryNames(sessionName: string) {
 
     session.readCategoryNames();
 
-    // reveal the first category right away, we're about to read it
+    // start with an empty board. each category is revealed as we start to read it
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateReadingCategoryIndex, session.readingCategoryIndex);
     emitStateUpdate(sessionName);
 }
@@ -165,7 +163,7 @@ export function recursiveReadCategoryName(sessionName: string) {
         return;
     }
 
-    playVoiceLine(sessionName, VoiceLineType.ReadCategoryName);
+    playVoiceLine(sessionName, (session.readingCategoryIndex < 0) ? VoiceLineType.IntroduceCategories : VoiceLineType.ReadCategoryName);
     startTimeout(sessionName, SessionTimeoutType.ReadingCategoryName, () => {
         let session = getSession(sessionName);
         if (!session) {

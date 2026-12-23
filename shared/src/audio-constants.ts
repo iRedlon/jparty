@@ -59,6 +59,7 @@ export enum VoiceType {
 }
 
 export enum VoiceLineType {
+    IntroduceCategories,
     ReadCategoryName,
     Announcement,
     PromptClueSelection,
@@ -95,11 +96,14 @@ export const WELCOME_VOICE_LINES = [
     "This is j-party! Let's get started.",
 ];
 
-export const READ_FIRST_CATEGORY_NAME_VOICE_LINES = [
-    `The categories are: "${VoiceLineVariable.ReadingCategoryName}",`,
-    `Our first category will be: "${VoiceLineVariable.ReadingCategoryName}",`,
-    `In this round, we'll have: "${VoiceLineVariable.ReadingCategoryName}",`
+// this is separate from the first category name, so that we can wait to reveal the category until its name is actually spoken
+export const INTRODUCE_CATEGORIES_VOICE_LINES = [
+    "The categories are:",
+    "Our first category will be:",
+    "In this round, we'll have:"
 ];
+
+export const READ_FIRST_CATEGORY_NAME_VOICE_LINE = `"${VoiceLineVariable.ReadingCategoryName}",`;
 
 // having three duplicates of the same line is my hacky way to implement voice line probability lol
 export const READ_MIDDLE_CATEGORY_NAME_VOICE_LINES = [

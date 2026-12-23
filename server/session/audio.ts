@@ -3,9 +3,9 @@ import {
     ALL_PLAY_REVEAL_CLUE_DECISION_VOICE_LINES, AudioType, CLEARED_CATEGORY_PROMPT_CLUE_SELECTION_VOICE_LINES,
     DISPLAY_CORRECT_ANSWER_VOICE_LINES, FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES, FIRST_WAGER_BONUS_VOICE_LINES, getOrdinalString,
     getRandomChoiceNoRepeat, HostServerSocket,
-    INTRODUCE_ALL_WAGER_CLUE_VOICE_LINES, LAST_WAGER_BONUS_VOICE_LINES, LEADERBOARD_GAME_OVER_VOICE_LINES, LEADERBOARD_TYPE_DISPLAY_NAMES,
+    INTRODUCE_ALL_WAGER_CLUE_VOICE_LINES, INTRODUCE_CATEGORIES_VOICE_LINES, LAST_WAGER_BONUS_VOICE_LINES, LEADERBOARD_GAME_OVER_VOICE_LINES, LEADERBOARD_TYPE_DISPLAY_NAMES,
     PROMPT_CLUE_SELECTION_VOICE_LINES, QUOTED_LETTER_CATEGORY_VOICE_LINES, QUOTED_MULTIPLE_CATEGORY_VOICE_LINES, QUOTED_OTHER_CATEGORY_VOICE_LINES,
-    QUOTED_WORD_CATEGORY_VOICE_LINES, READ_CLUE_SELECTION_VOICE_LINE, READ_FIRST_CATEGORY_NAME_VOICE_LINES, READ_LAST_CATEGORY_NAME_VOICE_LINES,
+    QUOTED_WORD_CATEGORY_VOICE_LINES, READ_CLUE_SELECTION_VOICE_LINE, READ_FIRST_CATEGORY_NAME_VOICE_LINE, READ_LAST_CATEGORY_NAME_VOICE_LINES,
     READ_MIDDLE_CATEGORY_NAME_VOICE_LINES, REVEAL_ALL_WAGER_CATEGORY_VOICE_LINE, SECOND_WAGER_BONUS_VOICE_LINES, SESSION_ANNOUNCEMENT_VOICE_LINES,
     SessionAnnouncement, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, TriviaCategory, TriviaClue, TriviaClueBonus, TriviaClueDecision,
     VoiceLineType, VoiceLineVariable, WELCOME_VOICE_LINES,
@@ -50,6 +50,16 @@ function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineTy
     const readingCategoryName = session.getCurrentRound()?.categories[readingCategoryIndex]?.name;
 
     switch (type) {
+        case VoiceLineType.IntroduceCategories:
+            {
+                voiceLine = getRandomChoiceNoRepeat(INTRODUCE_CATEGORIES_VOICE_LINES);
+
+                // tack on an extra line welcoming players to the game
+                if (session.roundIndex === 0) {
+                    voiceLine = `${getRandomChoiceNoRepeat(WELCOME_VOICE_LINES)} ${voiceLine}`;
+                }
+            }
+            break;
         case VoiceLineType.ReadCategoryName:
             {
                 const currentRound = session.getCurrentRound();
@@ -58,12 +68,7 @@ function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineTy
                 }
 
                 if (readingCategoryIndex === 0) {
-                    voiceLine = getRandomChoiceNoRepeat(READ_FIRST_CATEGORY_NAME_VOICE_LINES);
-
-                    if (session.roundIndex === 0) {
-                        // if we're reading the first category for the first round, tack on an extra line welcoming players to the game
-                        voiceLine = getRandomChoiceNoRepeat(WELCOME_VOICE_LINES) + voiceLine;
-                    }
+                    voiceLine = READ_FIRST_CATEGORY_NAME_VOICE_LINE;
                 }
                 else if (readingCategoryIndex === (currentRound.settings.numCategories - 1)) {
                     voiceLine = getRandomChoiceNoRepeat(READ_LAST_CATEGORY_NAME_VOICE_LINES);
@@ -279,7 +284,7 @@ function takePlannedVoiceLine(session: Session, type: VoiceLineType) {
 }
 
 // get a head start on everything we already know we'll need to say in the current round
-export function preloadRoundVoiceLines(sessionName: string, firstCategoryIndex: number = 0) {
+export function preloadRoundVoiceLines(sessionName: string) {
     const session = getSession(sessionName);
     const currentRound = session?.getCurrentRound();
     if (!session || !currentRound || !shouldStreamVoiceAudio(session.voiceType)) {
@@ -288,9 +293,9 @@ export function preloadRoundVoiceLines(sessionName: string, firstCategoryIndex: 
 
     session.plannedVoiceLines.clear();
 
-    const voiceLines: string[] = [];
+    const voiceLines = INTRODUCE_CATEGORIES_VOICE_LINES.map(voiceLine => formatSpokenVoiceLine(voiceLine, VoiceLineType.IntroduceCategories));
 
-    for (let categoryIndex = firstCategoryIndex; categoryIndex < currentRound.categories.length; categoryIndex++) {
+    for (let categoryIndex = 0; categoryIndex < currentRound.categories.length; categoryIndex++) {
         voiceLines.push(planVoiceLine(sessionName, session, VoiceLineType.ReadCategoryName, currentRound.categories[categoryIndex].id, categoryIndex));
     }
 
