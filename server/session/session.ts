@@ -120,7 +120,8 @@ export class Session {
     actionResults: Map<string, boolean>;
 
     constructor(name: string, creatorSocketID: SocketID, creatorClientID: SocketID) {
-        this.playerNetworkInfo = {};
+        // client IDs are provided by the clients, so don't let one like "__proto__" resolve to an inherited property
+        this.playerNetworkInfo = Object.create(null);
         this.actionResults = new Map();
         this.creatorSocketID = creatorSocketID;
         this.connectHost(creatorSocketID, creatorClientID);

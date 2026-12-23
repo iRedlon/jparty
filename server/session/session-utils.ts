@@ -17,16 +17,13 @@ import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log
 const SESSION_EXPIRATION_PERIOD_MS = 10 * 60 * 1000;
 const SESSION_EXPIRATION_CHECK_INTERVAL_MS = 1 * 60 * 1000;
 
-type Sessions = { [name: string]: Session }
-
-// the sessions object stores every active session on this server
-export let sessions: Sessions = {};
+// stores every active session on this server
+// session names come straight from clients, so this needs to be a map. on a plain object, a name like "__proto__" would resolve to something that isn't a session
+export const sessions = new Map<string, Session>();
 
 // every once in a while, check our sessions and delete any stale ones
 setInterval(() => {
-    for (const sessionName in sessions) {
-        const session = sessions[sessionName];
-
+    for (const [sessionName, session] of sessions) {
         if ((Date.now() - session.lastUpdatedTimeMs) <= SESSION_EXPIRATION_PERIOD_MS) {
             continue;
         }
@@ -43,23 +40,24 @@ setInterval(() => {
 }, SESSION_EXPIRATION_CHECK_INTERVAL_MS);
 
 export function createSession(sessionName: string, hostID: string, clientID: string) {
-    sessions[sessionName] = new Session(sessionName, hostID, clientID);
+    const session = new Session(sessionName, hostID, clientID);
+    sessions.set(sessionName, session);
 
     // modern masculine is normally the default, but we can't use it if open AI TTS is disabled
     if (!process.env.USE_OPENAI_TTS) {
-        sessions[sessionName].voiceType = VoiceType.ClassicMasculine;
+        session.voiceType = VoiceType.ClassicMasculine;
     }
 
-    return sessions[sessionName];
+    return session;
 }
 
 export function getSession(sessionName: string) {
-    if (sessionName in sessions) {
-        let session = sessions[sessionName];
+    const session = sessions.get(sessionName);
+    if (session) {
         session.lastUpdatedTimeMs = Date.now();
-
-        return session;
     }
+
+    return session;
 }
 
 export function deleteSession(sessionName: string) {
@@ -69,7 +67,7 @@ export function deleteSession(sessionName: string) {
     }
 
     session.endGame();
-    delete sessions[sessionName];
+    sessions.delete(sessionName);
 }
 
 // whether connecting for the first time or re-connecting, update this client with all the game state it needs
@@ -245,6 +243,10 @@ function handlePlayerAway(sessionName: string, clientID: string) {
 }
 
 export function handleAttemptReconnect(socket: Socket, sessionName: string, clientID: string, signatureVersions: SignatureVersions, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) {
+    if (typeof callback !== "function") {
+        return;
+    }
+
     debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}), client ID (${clientID}), attempting to reconnect to session: ${sessionName}`, LogVerbosity.VeryVerbose);
 
     try {
@@ -309,7 +311,7 @@ export function startPositionChangeAnimation(sessionName: string) {
 
     // in CSS this animation takes 1 second. we give it a generous amount of padding to account for network latency/rendering time/etc.
     const POSITION_CHANGE_ANIMATION_DURATION_MS = 2000;
-    setTimeout(() => {
+    setTimeout(() => runWithErrorHandling(() => {
         let session = getSession(sessionName);
         if (!session) {
             return;
@@ -317,7 +319,7 @@ export function startPositionChangeAnimation(sessionName: string) {
 
         session.updatePlayerPositionChanges([]);
         emitStateUpdate(sessionName);
-    }, POSITION_CHANGE_ANIMATION_DURATION_MS);
+    }, undefined, sessionName), POSITION_CHANGE_ANIMATION_DURATION_MS);
 }
 
 export async function updateLeaderboard(sessionName: string) {
@@ -384,20 +386,13 @@ export function updateVoiceDuration(sessionName: string, voiceLine: string, dura
     }
 }
 
-export function startTimeout(sessionName: string, timeoutType: SessionTimeoutType, callback: Function) {
+export function startTimeout(sessionName: string, timeoutType: SessionTimeoutType, callback: () => unknown) {
     let session = getSession(sessionName);
     if (!session) {
         return;
     }
 
-    session.startTimeout(timeoutType, () => {
-        try {
-            callback();
-        }
-        catch (e) {
-            emitServerError(e, undefined, sessionName);
-        }
-    });
+    session.startTimeout(timeoutType, () => runWithErrorHandling(callback, undefined, sessionName));
 
     emitTimeoutUpdate(sessionName, timeoutType);
 }
@@ -643,6 +638,32 @@ export async function emitLeaderboardUpdate(socket: Socket) {
     socket.emit(HostServerSocket.UpdateLeaderboardStats, LeaderboardType.Weekly, await getLeaderboardStats(LeaderboardType.Weekly));
 }
 
+// an error in one session should never affect any of the others. this handles errors from both regular and async callbacks,
+// so an async function that nobody is awaiting needs to be run through here. otherwise its errors would go completely unhandled
+export function runWithErrorHandling<T>(callback: () => T, socket?: Socket, sessionName?: string): T | undefined {
+    const handleError = (e: unknown) => {
+        // recovering from an error can fail too
+        try {
+            emitServerError(e, socket, sessionName);
+        }
+        catch (recoveryError) {
+            console.error(recoveryError);
+        }
+    }
+
+    try {
+        const result = callback();
+        if (result instanceof Promise) {
+            result.catch(handleError);
+        }
+
+        return result;
+    }
+    catch (e) {
+        handleError(e);
+    }
+}
+
 export function emitServerError(error: any, socket?: Socket, sessionName?: string) {
     console.error(error);
 
@@ -650,7 +671,7 @@ export function emitServerError(error: any, socket?: Socket, sessionName?: strin
         socket.emit(ServerSocket.Message, new ServerSocketMessage((error as Error).message, true));
     }
 
-    sessionName = sessionName || (socket as any).sessionName as string;
+    sessionName = sessionName || (socket as any)?.sessionName as string;
 
     let session = getSession(sessionName);
     if (!session) {
@@ -665,7 +686,7 @@ export function emitServerError(error: any, socket?: Socket, sessionName?: strin
     io.to(Object.keys(session.hosts)).emit(ServerSocket.Message, new ServerSocketMessage((error as Error).message, true));
 
     // if an uncaught exception occured during a game in progress, try to put this session back into a stable state and hope for the best
-    if (session.state > SessionState.Lobby) {
+    if ((session.state > SessionState.Lobby) && (session.state !== SessionState.GameOver)) {
         session.forcePromptClueSelection();
         emitStateUpdate(sessionName);
 

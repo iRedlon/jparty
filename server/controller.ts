@@ -110,6 +110,9 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 
 server.listen(port, () => debugLog(LogCategory.Server, `server is running at port: ${port}`, LogVerbosity.Normal));
 
+// a promise that failed without anybody handling it shouldn't end every game on the server
+process.on("unhandledRejection", (error) => console.error(error));
+
 ["SIGINT", "SIGTERM", "SIGQUIT", "uncaughtException"].forEach(signal => process.on(signal, (error) => {
     if (error) {
         console.error(error);
@@ -120,7 +123,7 @@ server.listen(port, () => debugLog(LogCategory.Server, `server is running at por
     // if the server is shutting down for any reason, log all of the sessions in progress so we can assess the damage (if any)
     if (process.env.NODE_ENV === "production") {
         try {
-            const sessionSnapshots = Object.values(sessions).map(session => ({
+            const sessionSnapshots = [...sessions.values()].map(session => ({
                 name: session.name,
                 state: session.state,
                 gameCount: session.gameCount,

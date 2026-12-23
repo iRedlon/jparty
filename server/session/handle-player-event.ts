@@ -10,8 +10,8 @@ import { Session } from "./session.js";
 import { TelemetryEvent, sendTelemetryEvent } from "../misc/telemetry.js";
 import {
     attemptAccelerateWindowOpen, attemptReconnectPlayer, broadcastSignature, emitPlayerResponsesUpdate, emitServerError, emitStateUpdate,
-    emitTriviaRoundUpdate, getSession, handleDisconnect, joinSessionAsPlayer, restartTimeout, showAnnouncement, startPositionChangeAnimation,
-    startTimeout, stopTimeout, updateLeaderboard
+    emitTriviaRoundUpdate, getSession, handleDisconnect, joinSessionAsPlayer, restartTimeout, runWithErrorHandling, showAnnouncement,
+    startPositionChangeAnimation, startTimeout, stopTimeout, updateLeaderboard
 } from "./session-utils.js";
 import { io } from "../controller.js";
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
@@ -26,6 +26,10 @@ const ALL_WAGER_VOICE_DELAY_MS = 1000;
 const CLUE_SELECTION_VOICE_DELAY_MS = 400;
 
 function handleConnect(socket: Socket, sessionName: string, clientID: string, playerName: string, callback: PlayerSocketCallback[PlayerSocket.Connect]) {
+    if (typeof callback !== "function") {
+        return;
+    }
+
     sessionName = formatText(sessionName.toLowerCase());
     playerName = formatText(playerName.toLowerCase());
 
@@ -94,6 +98,10 @@ function handleUpdateSignature(socket: Socket, sessionName: string, imageBase64:
 }
 
 async function handleStartGame(socket: Socket, sessionName: string, callback: PlayerSocketCallback[PlayerSocket.StartGame]) {
+    if (typeof callback !== "function") {
+        return;
+    }
+
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.Lobby)) {
         return;
@@ -313,6 +321,11 @@ function handleSelectClue(socket: Socket, sessionName: string, categoryIndex: nu
 
     // make sure it's actually this player's turn to select. otherwise an extra tap would start the clue all over again
     if ((socket.id !== session.clueSelectorID) || (session.players[socket.id]?.state !== PlayerState.PromptClueSelection)) {
+        return false;
+    }
+
+    // indexing an array with something like "__proto__" would give us back an object that isn't a clue
+    if (!Number.isInteger(categoryIndex) || !Number.isInteger(clueIndex)) {
         return false;
     }
 
@@ -539,7 +552,7 @@ function handleSubmitResponse(socket: Socket, sessionName: string, response: str
 
     // finish the response window early if we aren't waiting for any more submissions
     if (!session.isWaitingForResponders() && !playingThinkingMusic) {
-        finishResponseWindow(sessionName);
+        runWithErrorHandling(() => finishResponseWindow(sessionName), undefined, sessionName);
     }
 
     return true;
@@ -583,7 +596,7 @@ async function finishResponseWindow(sessionName: string) {
                     startTimeout(sessionName, SessionTimeoutType.ReadingClueDecision, () => batchRevealClueDecision(sessionName, decisionsPromise));
                 }
                 else {
-                    recursiveRevealClueDecision(sessionName, false, Date.now() + VOICE_DELAY_MS);
+                    await recursiveRevealClueDecision(sessionName, false, Date.now() + VOICE_DELAY_MS);
                 }
             }
             break;
@@ -730,9 +743,7 @@ async function recursiveRevealClueDecision(sessionName: string, showCorrectAnswe
 
     debugLog(LogCategory.ClueDecision, `got clue decision: ${decision}. display correct answer?: ${showCorrectAnswer}`, LogVerbosity.Verbose);
 
-    startTimeout(sessionName, SessionTimeoutType.ReadingClueDecision, () => {
-        recursiveRevealClueDecision(sessionName, showCorrectAnswer);
-    });
+    startTimeout(sessionName, SessionTimeoutType.ReadingClueDecision, () => recursiveRevealClueDecision(sessionName, showCorrectAnswer));
 }
 
 function finishRevealClueDecision(sessionName: string, showCorrectAnswer: boolean) {
@@ -746,7 +757,7 @@ function finishRevealClueDecision(sessionName: string, showCorrectAnswer: boolea
     // if we displayed the correct answer for any reason, we need to move on to a new clue
     if (showCorrectAnswer) {
         if (session.getCurrentRound()?.completed) {
-            finishRound(sessionName);
+            runWithErrorHandling(() => finishRound(sessionName), undefined, sessionName);
             return;
         }
         else {
@@ -899,22 +910,18 @@ const handlers: Record<PlayerSocket, Function> = {
 }
 
 export default function handlePlayerEvent(socket: Socket, event: PlayerSocket, ...args: any[]) {
-    try {
+    return runWithErrorHandling(() => {
         // handle any events that could occur before this player has joined a session
         // (these handlers won't take sessionName as their second param like all the other ones do)
         if (event === PlayerSocket.Connect) {
-            handlers[event](socket, ...args);
-            return;
+            return handlers[event](socket, ...args);
         }
 
         const sessionName = (socket as any).sessionName;
         getSession(sessionName)?.updatePlayerNetwork(socket.id);
 
         return handlers[event](socket, sessionName, ...args);
-    }
-    catch (e) {
-        emitServerError(e, socket);
-    }
+    }, socket);
 }
 
 // actions are the player events that would be painful to lose: every tap that the player expects something to happen in response to
