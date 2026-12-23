@@ -21,13 +21,9 @@ import ClueSelectedMP3 from "../assets/clue-selected.mp3";
 import FoundWagerBonusMP3 from "../assets/found-wager-bonus.mp3";
 import AllWagerCategoryRevealedMP3 from "../assets/all-wager-category-revealed.mp3";
 
-const musicAudios: { [key in AudioType]?: HTMLAudioElement } = {
-    [AudioType.LobbyMusic]: new Audio(LobbyMusicMP3),
-    [AudioType.GameMusic]: new Audio(GameMusic1MP3),
-    [AudioType.GameMusic2]: new Audio(GameMusic2MP3),
-    [AudioType.GameMusic3]: new Audio(GameMusic3MP3),
-    [AudioType.ThinkingMusic]: new Audio(ThinkingMusicMP3)
-};
+// these are empty until initializeAudio is called. creating an audio element starts downloading it, and only hosts ever play any of this
+const musicAudios: { [key in AudioType]?: HTMLAudioElement } = {};
+const soundEffectAudios: { [key in AudioType]?: HTMLAudioElement } = {};
 
 const GAME_MUSIC_ROTATION = [AudioType.GameMusic, AudioType.GameMusic2, AudioType.GameMusic3];
 let currentGameMusicAudioType = GAME_MUSIC_ROTATION[0];
@@ -104,35 +100,73 @@ function recomputeMusicPlaying() {
     }, MUSIC_SILENCE_GRACE_MS);
 }
 
-for (const audio of Object.values(musicAudios)) {
-    if (!audio) {
-        continue;
+let isAudioInitialized = false;
+
+// needs to be called before any audio can be played
+export function initializeAudio() {
+    if (isAudioInitialized) {
+        return;
     }
 
-    audio.addEventListener("playing", recomputeMusicPlaying);
-    audio.addEventListener("pause", recomputeMusicPlaying);
-    audio.addEventListener("ended", recomputeMusicPlaying);
-}
+    isAudioInitialized = true;
 
-musicAudios[AudioType.ThinkingMusic]?.addEventListener("ended", () => {
-    if (pendingMusicAudioType !== undefined) {
-        const nextAudioType = pendingMusicAudioType;
-        pendingMusicAudioType = undefined;
-        playAudio(nextAudioType);
+    Object.assign(musicAudios, {
+        [AudioType.LobbyMusic]: new Audio(LobbyMusicMP3),
+        [AudioType.GameMusic]: new Audio(GameMusic1MP3),
+        [AudioType.GameMusic2]: new Audio(GameMusic2MP3),
+        [AudioType.GameMusic3]: new Audio(GameMusic3MP3),
+        [AudioType.ThinkingMusic]: new Audio(ThinkingMusicMP3)
+    });
+
+    Object.assign(soundEffectAudios, {
+        [AudioType.BuzzWindowTimeout]: new Audio(BuzzWindowTimeoutMP3),
+        [AudioType.Applause]: new Audio(ApplauseMP3),
+        [AudioType.LongApplause]: new Audio(LongApplauseMP3),
+        [AudioType.Buzz]: new Audio(BuzzMP3),
+        [AudioType.ClueResponseSubmitted]: new Audio(ClueResponseSubmittedMP3),
+        [AudioType.WagerResponseSubmitted]: new Audio(WagerResponseSubmittedMP3),
+        [AudioType.CorrectDecision]: new Audio(CorrectDecisionMP3),
+        //[AudioType.IncorrectDecision]: new Audio(IncorrectDecisionMP3),
+        [AudioType.ClueSelected]: new Audio(ClueSelectedMP3),
+        [AudioType.FoundWagerBonus]: new Audio(FoundWagerBonusMP3),
+        [AudioType.AllWagerCategoryRevealed]: new Audio(AllWagerCategoryRevealedMP3)
+    });
+
+    for (const audio of Object.values(musicAudios)) {
+        if (!audio) {
+            continue;
+        }
+
+        audio.addEventListener("playing", recomputeMusicPlaying);
+        audio.addEventListener("pause", recomputeMusicPlaying);
+        audio.addEventListener("ended", recomputeMusicPlaying);
     }
-});
 
-GAME_MUSIC_ROTATION.forEach((audioType, rotationIndex) => {
-    musicAudios[audioType]?.addEventListener("ended", () => {
-        const nextAudioType = GAME_MUSIC_ROTATION[(rotationIndex + 1) % GAME_MUSIC_ROTATION.length];
-
-        currentGameMusicAudioType = nextAudioType;
-
-        if (currentMusicAudioType === audioType) {
+    musicAudios[AudioType.ThinkingMusic]?.addEventListener("ended", () => {
+        if (pendingMusicAudioType !== undefined) {
+            const nextAudioType = pendingMusicAudioType;
+            pendingMusicAudioType = undefined;
             playAudio(nextAudioType);
         }
     });
-});
+
+    GAME_MUSIC_ROTATION.forEach((audioType, rotationIndex) => {
+        musicAudios[audioType]?.addEventListener("ended", () => {
+            const nextAudioType = GAME_MUSIC_ROTATION[(rotationIndex + 1) % GAME_MUSIC_ROTATION.length];
+
+            currentGameMusicAudioType = nextAudioType;
+
+            if (currentMusicAudioType === audioType) {
+                playAudio(nextAudioType);
+            }
+        });
+    });
+
+    // make sure all of our audios default to this client's current volume settings
+    updateVolume(VolumeType.Master, getVolume(VolumeType.Master));
+    updateVolume(VolumeType.Music, getVolume(VolumeType.Music));
+    updateVolume(VolumeType.SoundEffects, getVolume(VolumeType.SoundEffects));
+}
 
 export function isAudioMuted() {
     return !musicPlaying;
@@ -146,21 +180,6 @@ export function subscribeToMuteState(listener: (muted: boolean) => void) {
         muteStateListeners.delete(listener);
     };
 }
-
-// sound FX
-const soundEffectAudios: { [key in AudioType]?: HTMLAudioElement } = {
-    [AudioType.BuzzWindowTimeout]: new Audio(BuzzWindowTimeoutMP3),
-    [AudioType.Applause]: new Audio(ApplauseMP3),
-    [AudioType.LongApplause]: new Audio(LongApplauseMP3),
-    [AudioType.Buzz]: new Audio(BuzzMP3),
-    [AudioType.ClueResponseSubmitted]: new Audio(ClueResponseSubmittedMP3),
-    [AudioType.WagerResponseSubmitted]: new Audio(WagerResponseSubmittedMP3),
-    [AudioType.CorrectDecision]: new Audio(CorrectDecisionMP3),
-    //[AudioType.IncorrectDecision]: new Audio(IncorrectDecisionMP3),
-    [AudioType.ClueSelected]: new Audio(ClueSelectedMP3),
-    [AudioType.FoundWagerBonus]: new Audio(FoundWagerBonusMP3),
-    [AudioType.AllWagerCategoryRevealed]: new Audio(AllWagerCategoryRevealedMP3),
-};
 
 const NEUTRAL_VOLUME = 0.5;
 const DEFAULT_VOLUME = NEUTRAL_VOLUME;
@@ -288,11 +307,6 @@ export function updateVolume(volumeType: VolumeType, volume: number) {
 
     applyVoiceVolume();
 }
-
-// make sure all of our audios default to this client's current volume settings
-updateVolume(VolumeType.Master, getVolume(VolumeType.Master));
-updateVolume(VolumeType.Music, getVolume(VolumeType.Music));
-updateVolume(VolumeType.SoundEffects, getVolume(VolumeType.SoundEffects));
 
 export function playAudio(audioType: AudioType) {
     if (audioType === AudioType.GameMusic) {

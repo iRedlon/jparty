@@ -2,7 +2,7 @@
 import {
     AttemptReconnectResult, DEFAULT_VOICE_SPEED, getEnumSize, getRandomChoice, getSortedSessionPlayerIDs, getVoiceDurationMs, getWeightedRandomKey, Host, MAX_EARNED_REVERSAL_SCORE_FOR_LEADERBOARD,
     getPresetGameSettings, parseWager, Player, PlayerResponseType, PlayerState, SessionAnnouncement, SessionHosts, SessionPlayers, SessionState, SessionTimeoutType, SocketID,
-    TriviaClue, TriviaClueBonus, TriviaClueDecision, TriviaClueDecisionInfo, TriviaGame, TriviaGameSettings, TriviaGameSettingsPreset, VoiceType
+    TriviaClue, TriviaClueBonus, TriviaClueDecision, TriviaClueDecisionInfo, TriviaGame, TriviaGameSettings, TriviaGameSettingsPreset, TriviaRound, VoiceType
 } from "jparty-shared";
 
 import { getClueDecision } from "../api-requests/clue-decision.js";
@@ -76,7 +76,8 @@ export class Session {
     triviaGameSettings: TriviaGameSettings;
     triviaGame: TriviaGame | undefined;
 
-    gamePreviewToken: number;
+    // if a game is being generated right now, this is the one that we actually want. any others have been replaced by it
+    pendingTriviaGame: Promise<TriviaGame> | undefined;
     gamePreviewFailed: boolean;
     players: SessionPlayers;
     timeoutInfo: SessionTimeoutInfo;
@@ -117,12 +118,20 @@ export class Session {
 
     // keyed by client ID so that they survive a reconnect
     playerNetworkInfo: Record<string, PlayerNetworkInfo>;
-    actionResults: Map<string, boolean>;
+    actionResults: Map<string, Promise<boolean>>;
+
+    // remember what we've already sent, so that we don't need to send it again
+    sentStateUpdates: Map<string, string>;
+    sentTriviaRound: TriviaRound | undefined;
 
     constructor(name: string, creatorSocketID: SocketID, creatorClientID: SocketID) {
         // client IDs are provided by the clients, so don't let one like "__proto__" resolve to an inherited property
         this.playerNetworkInfo = Object.create(null);
         this.actionResults = new Map();
+        this.sentStateUpdates = new Map();
+
+        // this is never reset, not even for a new game. otherwise something meant for a window in the last game could be mistaken for this one
+        this.windowID = 0;
         this.creatorSocketID = creatorSocketID;
         this.connectHost(creatorSocketID, creatorClientID);
         this.name = name;
@@ -140,7 +149,8 @@ export class Session {
         this.triviaGameSettingsPreset = TriviaGameSettingsPreset.Normal;
         this.triviaGameSettings = getPresetGameSettings(TriviaGameSettingsPreset.Normal);
         this.triviaGame = undefined;
-        this.gamePreviewToken = 0;
+        this.pendingTriviaGame = undefined;
+        this.sentTriviaRound = undefined;
         this.gamePreviewFailed = false;
         this.resetPlayers();
         this.timeoutInfo = {};
@@ -167,7 +177,6 @@ export class Session {
         this.previousResponderIDs = [];
         this.spotlightResponderID = "";
 
-        this.windowID = 0;
         this.pendingWindowAckType = undefined;
         this.pendingWindowAckPlayerIDs = [];
         this.windowAckWaitStartTimeMs = 0;
@@ -289,7 +298,9 @@ export class Session {
 
     disconnectPlayer(playerID: SocketID) {
         let player = this.players[playerID];
-        if (player) {
+
+        // a player who leaves on purpose will disconnect afterwards too. they're already gone, so don't start waiting for them to come back
+        if (player && player.connected) {
             player.connected = false;
             this.getPlayerNetworkInfo(playerID).disconnectTimeMs = Date.now();
         }
@@ -311,6 +322,8 @@ export class Session {
         }
 
         if (playerID === this.gameStarterID) {
+            // only one player at a time should ever see the start button
+            this.players[playerID]?.setIdle();
             this.gameStarterID = "";
             this.promptGameStarter();
         }
@@ -855,12 +868,45 @@ export class Session {
         this.triviaGameSettings.maxClueYear = maxClueYear;
     }
 
+    // returns false if this game isn't needed anymore, because we asked for another one or started playing before it was ready
     async generateTriviaGame(gameSettings: TriviaGameSettings) {
+        const pendingTriviaGame = generateTriviaGame(TriviaGameSettings.clone(gameSettings));
+        this.pendingTriviaGame = pendingTriviaGame;
+
+        const isStillNeeded = () => (this.pendingTriviaGame === pendingTriviaGame) && (this.state === SessionState.Lobby);
+
         try {
-            this.triviaGame = await generateTriviaGame(TriviaGameSettings.clone(gameSettings));
+            const triviaGame = await pendingTriviaGame;
+            if (!isStillNeeded()) {
+                return false;
+            }
+
+            this.triviaGame = triviaGame;
+            return true;
         }
         catch (e) {
+            if (!isStillNeeded()) {
+                return false;
+            }
+
             throw e;
+        }
+        finally {
+            if (this.pendingTriviaGame === pendingTriviaGame) {
+                this.pendingTriviaGame = undefined;
+            }
+        }
+    }
+
+    // make sure that we have a game to play. if one is already on its way (i.e. the preview) then wait for it instead of starting over
+    async prepareTriviaGame() {
+        while (!this.triviaGame && (this.state === SessionState.Lobby)) {
+            if (this.pendingTriviaGame) {
+                await this.pendingTriviaGame.catch(() => {});
+            }
+            else {
+                await this.generateTriviaGame(this.triviaGameSettings);
+            }
         }
     }
 
@@ -961,13 +1007,15 @@ export class Session {
         }
     }
 
+    // if there's a tie (i.e. at the start of the game, when everyone has $0) choose one of them randomly
     getLowestScorePlayerID() {
-        const sortedPlayerIDs = getSortedSessionPlayerIDs(this.players);
-        if (sortedPlayerIDs.length > 0) {
-            return sortedPlayerIDs[sortedPlayerIDs.length - 1];
+        const presentPlayerIDs = Object.keys(this.players).filter(playerID => !this.players[playerID].queuedForDeletion && !this.isPlayerAway(playerID));
+        if (!presentPlayerIDs.length) {
+            return "";
         }
 
-        return "";
+        const lowestScore = Math.min(...presentPlayerIDs.map(playerID => this.players[playerID].score));
+        return getRandomChoice(presentPlayerIDs.filter(playerID => this.players[playerID].score === lowestScore));
     }
 
     getSessionDurationSec() {
@@ -1368,6 +1416,20 @@ export class Session {
     // returns false if everyone who's still here has already submitted their response
     isWaitingForResponders() {
         return this.currentResponderIDs.some(responderID => this.players[responderID] && !this.players[responderID].submitted && !this.isPlayerAway(responderID));
+    }
+
+    // returns true if there's no reason to keep the current response window open
+    canFinishResponseWindow() {
+        if ((this.state !== SessionState.ClueResponse) && (this.state !== SessionState.WagerResponse)) {
+            return false;
+        }
+
+        // let the thinking music play all the way through
+        if ((this.state === SessionState.ClueResponse) && (this.getCurrentClue()?.bonus === TriviaClueBonus.AllWager)) {
+            return false;
+        }
+
+        return !this.isWaitingForResponders();
     }
 
     getNumSubmittedResponders() {

@@ -1,15 +1,16 @@
 
-import type { ISourceOptions } from "@tsparticles/engine";
-import Particles, { ParticlesProvider } from "@tsparticles/react";
-import { loadSlim } from "@tsparticles/slim";
-import { useEffect, useLayoutEffect, useMemo, useState } from "react";
+import { ComponentType, lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { isMobile } from "react-device-detect";
 
 import {
     BACKGROUND_THEME_CHANGE_EVENT, BACKGROUND_THEME_COLORS, BackgroundTheme, getBackgroundParticlesEnabled, getBackgroundTheme
 } from "../../misc/background-theme";
 
+// particles are turned off by default, so don't download them unless they're needed. they're only decoration, so the game can go on without them if that fails
+const BackgroundParticles = lazy<ComponentType<{ theme: BackgroundTheme }>>(() => import("./BackgroundParticles").catch(() => ({ default: () => null })));
+
 // how often the browser's own UI is matched to the animated background
-const BROWSER_COLOR_UPDATE_MS = 100;
+const BROWSER_COLOR_UPDATE_MS = 250;
 
 // matches the browser's own UI (i.e. the status bar on phones) to whatever color the page currently is
 function updateBrowserColor() {
@@ -44,6 +45,11 @@ export default function Background() {
             root.classList.add("kaleidoscope-canvas");
             updateBrowserColor();
 
+            // only phones color their own UI to match the page
+            if (!isMobile) {
+                return;
+            }
+
             // the browser color can't be animated with css
             const interval = setInterval(updateBrowserColor, BROWSER_COLOR_UPDATE_MS);
             return () => clearInterval(interval);
@@ -54,71 +60,11 @@ export default function Background() {
         updateBrowserColor();
     }, [theme]);
 
-    const themeColors = BACKGROUND_THEME_COLORS[theme];
-
-    // the particles restart whenever these change
-    const particlesOptions = useMemo<ISourceOptions>(() => ({
-        fpsLimit: 120,
-        particles: {
-            number: {
-                value: 16,
-                density: {
-                    enable: true,
-                    width: 1920,
-                    height: 1080
-                }
-            },
-            paint: {
-                fill: {
-                    enable: true,
-                    color: {
-                        value: themeColors.accentColor,
-                    }
-                }
-            },
-            shape: {
-                type: "square",
-            },
-            move: {
-                direction: "none",
-                enable: true,
-                outModes: {
-                    default: "out",
-                },
-                speed: 2,
-                straight: false
-            },
-            size: {
-                value: {
-                    min: 150,
-                    max: 200,
-                },
-                animation: {
-                    startValue: "random",
-                    enable: true,
-                    speed: 20
-                }
-            },
-            opacity: {
-                value: {
-                    min: 0.3,
-                    max: 0.5,
-                },
-                animation: {
-                    startValue: "random",
-                    enable: true,
-                    speed: 0.2
-                }
-            }
-        },
-        detectRetina: true
-    }), [themeColors]);
-
     return (
         <div className={"background"}>
-            {!isKaleidoscope && particlesEnabled && <ParticlesProvider init={loadSlim}>
-                <Particles key={theme} id={"tsparticles"} options={particlesOptions} />
-            </ParticlesProvider>}
+            {!isKaleidoscope && particlesEnabled && <Suspense fallback={null}>
+                <BackgroundParticles theme={theme} />
+            </Suspense>}
         </div>
     )
 };

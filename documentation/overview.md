@@ -25,6 +25,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 ## _React Context_
 - Clients don't store the entire session object as state, but they do all store quite a bit of session data as state
 - The highest level component in the react app is [Layout](../client/src/components/common/Layout.tsx) which is responsible for listening to all socket events from the server, and updating its state accordingly. This state is passed down to all components (for both hosts and players) in the form of LayoutContext
+- Each client only downloads the layout that it needs (host or player). It waits for that layout to be ready before asking the server for its session, so that nothing gets missed
 - [Host](../client/src/components/host/HostLayout.tsx) and [player](../client/src/components/player/PlayerLayout.tsx) each has their own layout where they store their own custom state that the other doesn't need to be knowledgable of
 
 ## _Client Animations_
@@ -42,11 +43,13 @@ Environment variables are set by a .env file at the roots of the server and clie
 ## _Session Updates_
 - Everything a client needs to decide what to display (session state, players, spotlight responder) is sent as one small "session update" message. This is sent constantly, so be careful about what goes in it: anything big will back up on slow connections and delay everything behind it
 - Signatures are the best example of something big. They have their own message, and are only sent to clients that don't have the latest version yet
+- The server remembers the last session update it sent to each client, and won't send the same one twice in a row
+- The trivia board is only sent in full at the start of a round. After that, clients are sent each clue as it's selected
 - Clients only ask to be caught up when they connect, or when the user comes back to the tab. If a client needs to know about something, the server has to tell them when it changes
 - When a client reconnects, its newest connection always takes over from the old one. Players keep their responsibilities (like selecting a clue) through brief disconnects
 
 ## _Player Actions_
-- Any tap that a player expects something to happen in response to (selecting a clue, buzzing, submitting, voting) should be sent with [emitAction](../client/src/misc/socket.ts). It resends the action until the server confirms it, even across a reconnect. The server only handles each action once
+- Any tap that a player expects something to happen in response to (starting the game, saving a signature, selecting a clue, buzzing, submitting, voting) should be sent with [emitAction](../client/src/misc/socket.ts). It resends the action until the server confirms it, even across a reconnect. The server only handles each action once
 - The client should always react to these taps immediately, and undo that reaction if the server rejects the action
 
 ## _Scheduled Action Windows_
@@ -81,7 +84,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 ## _[Clue Decisions](../server/api-requests/clue-decision.ts)_
 - It's ChatGPT. In other words, it's an OpenAI model whose job is to evaluate player clue responses
 - Its reply must be: "correct", "incorrect", or "needs more detail"
-- A response that exactly matches the correct answer is ruled correct without an API request. If the request fails or times out, the response is ruled incorrect rather than interrupting the game; reversal votes are the safety net for any bad ruling
+- A response that matches the correct answer is ruled correct without an API request (ignoring differences like punctuation, accents, a leading article, or anything in parentheses). If the request fails or times out, the response is ruled incorrect rather than interrupting the game; reversal votes are the safety net for any bad ruling
 - Test #1: `trivia question: "This man was the second president of the U.S.". correct answer: "John Adams". response: "John"` should be `needs more detail`
 - Test #2: `trivia question: "This is the color of the middle stripe of the U.S. flag". correct answer: "red". response: "red or white"` should be `needs more detail`
 - Test #3: `trivia question: "She is the protagonist of Pride & Prejudice". correct answer: "elizabeth bennet". response: "the progatonist of pride & prejudice"` should be `incorrect`
@@ -104,7 +107,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 - There are two TTS systems in use in jparty: the first is API-requested OpenAI TTS with a very realistic sounding voice. This service costs money per request and is enabled/disabled with an environment variable
 - OpenAI TTS audio is streamed to the host through the server (see [tts.ts](../server/api-requests/tts.ts)), so playback can begin before the whole file is generated. It uses the Realtime API, a conversational model that's instructed to read each line word for word, so preloaded lines are checked against its transcript to make sure it didn't improvise
 - The second is the built-in browser screen reader. This TTS is actually pretty good in terms of pronunciation, but is still very robotic. We support it because it's free and not API requested so if the API needs to be disabled or is otherwise not working for any reason: we can easily fall back on the screen reader
-- OpenAI voice lines are [preloaded](../server/api-requests/tts.ts) whenever we know what's coming: category names and clue selections at the start of a round, and the clue and its answer as soon as it's selected. Anything else is streamed when it's time to speak it
+- OpenAI voice lines are [preloaded](../server/api-requests/tts.ts) whenever we know what's coming: category names and clue selections at the start of a round, the clue and its answer as soon as it's selected, and anything that addresses a player by name while they're responding. Anything else is streamed when it's time to speak it
 - If an OpenAI voice line doesn't start within a few seconds, the built-in browser voice takes over
 - Many timers in the game rely on the TTS system (i.e. when reading out the clue, we need to trigger the next state change once it's done being read aloud) but for various reasons, it's difficult to tell exactly how long a voice line will take to say out loud
 - To solve this, the host client tells the server when a voice line starts and when it ends. The server only uses a (generous) estimate in case it never hears back

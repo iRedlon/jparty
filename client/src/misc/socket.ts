@@ -134,6 +134,7 @@ interface PendingAction {
     event: PlayerSocket,
     args: any[],
     expirationTimeMs: number,
+    retryDelayMs: number,
     onRejected?: () => void,
     retryTimeout?: NodeJS.Timeout
 }
@@ -153,7 +154,7 @@ function sendAction(action: PendingAction) {
         return;
     }
 
-    action.retryTimeout = setTimeout(() => sendAction(action), ACTION_RETRY_DELAY_MS);
+    action.retryTimeout = setTimeout(() => sendAction(action), action.retryDelayMs);
 
     if (!socket.connected || !isInSession) {
         // it'll be sent as soon as we're back
@@ -174,9 +175,30 @@ function sendAction(action: PendingAction) {
     });
 }
 
-export function emitAction(event: PlayerSocket, args: any[], onRejected?: () => void) {
+interface ActionOptions {
+    retryDelayMs?: number,
+    replacePrevious?: boolean // if we're still trying to send an older version of this action, give up on it. otherwise it could arrive after this one
+}
+
+export function emitAction(event: PlayerSocket, args: any[], onRejected?: () => void, options: ActionOptions = {}) {
+    if (options.replacePrevious) {
+        for (const pendingAction of pendingActions.values()) {
+            if (pendingAction.event === event) {
+                clearTimeout(pendingAction.retryTimeout);
+                pendingActions.delete(pendingAction.id);
+            }
+        }
+    }
+
     const id = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
-    const action: PendingAction = { id: id, event: event, args: args, expirationTimeMs: Date.now() + ACTION_EXPIRATION_DURATION_MS, onRejected: onRejected };
+    const action: PendingAction = {
+        id: id,
+        event: event,
+        args: args,
+        expirationTimeMs: Date.now() + ACTION_EXPIRATION_DURATION_MS,
+        retryDelayMs: options.retryDelayMs ?? ACTION_RETRY_DELAY_MS,
+        onRejected: onRejected
+    };
 
     pendingActions.set(id, action);
     sendAction(action);

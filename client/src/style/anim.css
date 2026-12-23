@@ -112,8 +112,9 @@
     100% { background-color: #c8518b; }
 }
 
+/* every new color means repainting the entire page. a few small steps between each keyframe looks just as smooth as doing that on every single frame */
 .kaleidoscope-canvas {
-    animation: kaleidoscope-cycle 28s linear -2s infinite;
+    animation: kaleidoscope-cycle 28s steps(10) -2s infinite;
 }
 
 .background {

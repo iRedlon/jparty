@@ -6,8 +6,8 @@ import {
 import { generate as generateRandomWord } from "random-words";
 import { Socket } from "socket.io";
 
+import { preloadWelcomeVoiceLine, reloadVoiceLines } from "./audio.js";
 import { createSession, deleteSession, emitClueYearRangeUpdate, emitGamePreviewUpdate, emitLeaderboardUpdate, emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, joinSessionAsHost, runWithErrorHandling, updateVoiceDuration } from "./session-utils.js";
-import { generateTriviaGame } from "../api-requests/generate-trivia-game.js";
 import { io } from "../controller.js";
 import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatText } from "../misc/text-utils.js";
@@ -42,32 +42,24 @@ async function generateGamePreview(socket: Socket, sessionName: string) {
         return;
     }
 
-    session.gamePreviewToken++;
-    const gamePreviewToken = session.gamePreviewToken;
     session.gamePreviewFailed = false;
 
-    let triviaGame;
+    let didGenerateGame = false;
 
     try {
-        triviaGame = await generateTriviaGame(TriviaGameSettings.clone(session.triviaGameSettings));
+        didGenerateGame = await session.generateTriviaGame(session.triviaGameSettings);
     }
     catch (e) {
         emitServerError(e, socket);
 
-        if (session.gamePreviewToken === gamePreviewToken) {
-            session.gamePreviewFailed = true;
-            emitGamePreviewUpdate(sessionName);
-        }
-
+        session.gamePreviewFailed = true;
+        emitGamePreviewUpdate(sessionName);
         return;
     }
 
-    if ((session.state !== SessionState.Lobby) || (session.gamePreviewToken !== gamePreviewToken)) {
-        return;
+    if (didGenerateGame) {
+        emitGamePreviewUpdate(sessionName);
     }
-
-    session.triviaGame = triviaGame;
-    emitGamePreviewUpdate(sessionName);
 }
 
 async function handleGenerateGamePreview(socket: Socket, sessionName: string) {
@@ -140,8 +132,15 @@ function handleUpdateVoiceType(socket: Socket, sessionName: string, voiceType: V
 
     debugLog(LogCategory.Voice, `updating session (${sessionName}) to use voice type: ${voiceType}`, LogVerbosity.Verbose);
 
+    const didChangeVoice = voiceType !== session.voiceType;
+
     session.voiceType = voiceType;
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateVoiceType, voiceType, !process.env.USE_OPENAI_TTS /* modernVoicesDisabled */);
+
+    // everything we've loaded so far was spoken by the old voice
+    if (didChangeVoice) {
+        reloadVoiceLines(sessionName);
+    }
 }
 
 function handleUpdateVoiceSpeed(socket: Socket, sessionName: string, voiceSpeed: number) {
@@ -244,7 +243,11 @@ async function handleGenerateCustomGame(socket: Socket, sessionName: string, gam
     }
 
     try {
-        await session.generateTriviaGame(cleanGameSettings);
+        const didGenerateGame = await session.generateTriviaGame(cleanGameSettings);
+        if (!didGenerateGame) {
+            callback(false);
+            return;
+        }
     }
     catch (e) {
         emitServerError(e, socket);
@@ -281,6 +284,8 @@ function handlePlayAgain(socket: Socket, sessionName: string) {
 
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateGameSettingsPreset, session.triviaGameSettingsPreset, true /* fromServer */);
     emitClueYearRangeUpdate(sessionName);
+
+    preloadWelcomeVoiceLine(sessionName);
 
     return generateGamePreview(socket, sessionName);
 }

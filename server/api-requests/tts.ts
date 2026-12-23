@@ -32,11 +32,20 @@ const STREAM_TOTAL_TIMEOUT_MS = 30000;
 const PRELOAD_TIMEOUT_MS = 20000;
 const NUM_PARALLEL_PRELOADS = 3;
 
-// roughly 200KB each
-const MAX_PRELOADED_VOICE_LINES = 200;
+// if a voice line is needed before it's done preloading, this is how long we'll wait on it before we also try to stream it
+const PRELOAD_WAIT_DURATION_MS = 750;
+
+// every session shares this. a round takes up roughly 5-10MB
+const MAX_PRELOADED_VOICE_AUDIO_BYTES = 80 * 1024 * 1024;
+
+interface PreloadedVoiceLine {
+    audioPromise: Promise<Buffer | undefined>,
+    sizeBytes: number // 0 until it's done loading
+}
 
 // maps are ordered, so the first entry is always the one that has gone the longest without being used
-const preloadedVoiceAudio = new Map<string, Promise<Buffer | undefined>>();
+const preloadedVoiceLines = new Map<string, PreloadedVoiceLine>();
+let preloadedVoiceAudioBytes = 0;
 
 function getPreloadKey(voiceType: VoiceType, voiceLine: string) {
     return `${voiceType}:${voiceLine}`;
@@ -189,39 +198,79 @@ async function requestFaithfulVoiceAudio(voiceType: VoiceType, voiceLine: string
     }
 }
 
-async function preloadVoiceLine(voiceType: VoiceType, voiceLine: string) {
+function usePreloadedVoiceLine(voiceType: VoiceType, voiceLine: string) {
     const key = getPreloadKey(voiceType, voiceLine);
-    if (preloadedVoiceAudio.has(key)) {
+    const preloadedVoiceLine = preloadedVoiceLines.get(key);
+
+    if (preloadedVoiceLine) {
+        // move this to the back of the line to be removed
+        preloadedVoiceLines.delete(key);
+        preloadedVoiceLines.set(key, preloadedVoiceLine);
+    }
+
+    return preloadedVoiceLine;
+}
+
+function removeOldPreloadedVoiceLines() {
+    for (const [key, { sizeBytes }] of preloadedVoiceLines) {
+        if (preloadedVoiceAudioBytes <= MAX_PRELOADED_VOICE_AUDIO_BYTES) {
+            return;
+        }
+
+        if (sizeBytes) {
+            preloadedVoiceLines.delete(key);
+            preloadedVoiceAudioBytes -= sizeBytes;
+        }
+    }
+}
+
+async function preloadVoiceLine(voiceType: VoiceType, voiceLine: string) {
+    // we're going to need this soon, so make sure it doesn't get removed before then
+    if (usePreloadedVoiceLine(voiceType, voiceLine)) {
         return;
     }
 
-    const audioPromise = requestFaithfulVoiceAudio(voiceType, voiceLine);
-    preloadedVoiceAudio.set(key, audioPromise);
-
-    if (preloadedVoiceAudio.size > MAX_PRELOADED_VOICE_LINES) {
-        preloadedVoiceAudio.delete(preloadedVoiceAudio.keys().next().value!);
-    }
+    const key = getPreloadKey(voiceType, voiceLine);
+    const preloadedVoiceLine: PreloadedVoiceLine = { audioPromise: requestFaithfulVoiceAudio(voiceType, voiceLine), sizeBytes: 0 };
+    preloadedVoiceLines.set(key, preloadedVoiceLine);
 
     try {
-        if (!await audioPromise) {
-            preloadedVoiceAudio.delete(key);
+        const audio = await preloadedVoiceLine.audioPromise;
+        if (!audio) {
+            preloadedVoiceLines.delete(key);
+            return;
         }
+
+        preloadedVoiceLine.sizeBytes = audio.length;
+        preloadedVoiceAudioBytes += audio.length;
+        removeOldPreloadedVoiceLines();
     }
     catch (e) {
-        preloadedVoiceAudio.delete(key);
+        preloadedVoiceLines.delete(key);
         throw e;
     }
 }
 
 // generate audio for voice lines that we know are coming up, so that they can start playing without any delay
 // these are requested a few at a time, in the order that they're expected to be needed
-export async function preloadVoiceAudio(voiceType: VoiceType, voiceLines: string[]) {
+export async function preloadVoiceAudio(voiceType: VoiceType, voiceLines: string[], isStillNeeded: () => boolean) {
     const remainingVoiceLines = voiceLines.values();
+    let didFail = false;
 
     // this stops at the first failure so that we don't pile onto a service that's already struggling. anything we miss will be streamed when it's time to speak it
     const preloadRemaining = async () => {
         for (const voiceLine of remainingVoiceLines) {
-            await preloadVoiceLine(voiceType, voiceLine);
+            if (didFail || !isStillNeeded()) {
+                return;
+            }
+
+            try {
+                await preloadVoiceLine(voiceType, voiceLine);
+            }
+            catch (e) {
+                didFail = true;
+                throw e;
+            }
         }
     }
 
@@ -233,19 +282,6 @@ export async function preloadVoiceAudio(voiceType: VoiceType, voiceLines: string
     }
 }
 
-async function getPreloadedVoiceAudio(voiceType: VoiceType, voiceLine: string) {
-    const key = getPreloadKey(voiceType, voiceLine);
-    const audioPromise = preloadedVoiceAudio.get(key);
-    if (!audioPromise) {
-        return;
-    }
-
-    // move this to the back of the line to be removed
-    preloadedVoiceAudio.delete(key);
-    preloadedVoiceAudio.set(key, audioPromise);
-
-    return audioPromise.catch(() => undefined);
-}
 
 // send the client its audio right away if it was preloaded. otherwise, stream it straight from OpenAI so playback can begin before the whole file is generated
 export async function streamVoiceAudio(req: Request, res: Response) {
@@ -261,13 +297,29 @@ export async function streamVoiceAudio(req: Request, res: Response) {
     }
 
     try {
-        const preloadedAudio = await getPreloadedVoiceAudio(voiceType, voiceLine);
+        const preloadedAudioPromise = usePreloadedVoiceLine(voiceType, voiceLine)?.audioPromise.catch(() => undefined);
+        const preloadedAudio = await Promise.race([preloadedAudioPromise, new Promise<undefined>(resolve => setTimeout(resolve, PRELOAD_WAIT_DURATION_MS))]);
+
+        // the host moved on to another voice line while we were waiting
+        if (res.closed) {
+            return;
+        }
+
         if (preloadedAudio) {
             res.type("audio/wav").send(preloadedAudio);
             return;
         }
 
         const abortController = new AbortController();
+
+        // it's still possible for the preloaded audio to be ready first, so use whichever one we get
+        preloadedAudioPromise?.then(audio => {
+            if (audio && !res.headersSent && !res.closed) {
+                res.type("audio/wav").send(audio);
+                abortController.abort();
+            }
+        });
+
         let timeout = setTimeout(() => abortController.abort(), STREAM_CONNECT_TIMEOUT_MS);
 
         // don't keep generating audio that nobody is listening to
@@ -277,6 +329,10 @@ export async function streamVoiceAudio(req: Request, res: Response) {
         });
 
         const { transcript } = await requestVoiceAudio(voiceType, voiceLine, abortController.signal, (audio) => {
+            if (abortController.signal.aborted) {
+                return;
+            }
+
             if (!res.headersSent) {
                 clearTimeout(timeout);
                 timeout = setTimeout(() => abortController.abort(), STREAM_TOTAL_TIMEOUT_MS);
@@ -294,8 +350,8 @@ export async function streamVoiceAudio(req: Request, res: Response) {
         }
     }
     catch (e) {
-        // the host moved on to another voice line
-        if (res.closed) {
+        // the host moved on to another voice line, or the preloaded audio got here first
+        if (res.closed || res.writableEnded) {
             return;
         }
 

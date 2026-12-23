@@ -25,6 +25,36 @@ dotenv.config({ quiet: true });
 
 const openai = process.env.OPENAI_SECRET_KEY ? new OpenAI({ apiKey: process.env.OPENAI_SECRET_KEY }) : undefined;
 
+// remove anything that doesn't make a difference to whether a response is correct: case, accents, punctuation, and a leading article
+function normalizeAnswer(answer: string) {
+    return answer
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/&/g, " and ")
+        .replace(/["'`’‘“”!?;:]/g, "")
+        // "1,000" and "u.s." but not "3.5"
+        .replace(/,(?=\d{3}\b)/g, "")
+        .replace(/\.(?!\d)/g, "")
+        // "spider-man" but not "-5"
+        .replace(/(?<=[a-z])[-/](?=[a-z])/g, " ")
+        .replace(/,/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^(the|an|a) (?=.)/, "");
+}
+
+// this only looks for responses that are obviously correct. returning false doesn't mean that a response is incorrect
+export function isExactAnswer(answer: string, response: string) {
+    const normalizedResponse = normalizeAnswer(response);
+    if (!normalizedResponse) {
+        return false;
+    }
+
+    // anything in parentheses is optional, i.e. "(George) Washington"
+    const possibleAnswers = [answer, answer.replace(/[()]/g, ""), answer.replace(/\([^)]*\)/g, " ")];
+    return possibleAnswers.some(possibleAnswer => normalizeAnswer(possibleAnswer) === normalizedResponse);
+}
+
 // players can reverse false positives/negatives manually, so always deal with unexpected situations by returning decision: incorrect
 export async function getClueDecision(clue: TriviaClue, response: string) {
     if (!response) {
@@ -47,8 +77,8 @@ export async function getClueDecision(clue: TriviaClue, response: string) {
         }
     }
 
-    // short circuit if the response is clearly the correct answer
-    if (response.toLowerCase().trim() === clue.answer.toLowerCase().trim()) {
+    // short circuit if the response is clearly the correct answer, so that nobody has to wait for a decision
+    if (isExactAnswer(clue.answer, response)) {
         return TriviaClueDecision.Correct;
     }
 

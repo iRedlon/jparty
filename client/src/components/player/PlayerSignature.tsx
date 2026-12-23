@@ -6,11 +6,14 @@ import { HexColorPicker } from "react-colorful";
 import { FaBomb, FaRedo, FaUndo } from "react-icons/fa";
 import { CanvasPath, ReactSketchCanvas, ReactSketchCanvasRef } from "react-sketch-canvas";
 
-import { socket } from "../../misc/socket";
+import { emitAction } from "../../misc/socket";
 import { Layer } from "../../misc/ui-constants";
 import useClickOutside from "../../misc/use-click-outside";
 
 import "../../style/components/PlayerSignature.css";
+
+// signatures are a lot bigger than anything else we send, so give them more time to get there before trying again
+const SIGNATURE_RETRY_DELAY_MS = 5000;
 
 interface PlayerSignatureProps {
     player: Player,
@@ -39,7 +42,7 @@ export default function PlayerSignature({ player, setIsEditingSignature }: Playe
     }, []);
 
     const emitUpdateSignature = (imageBase64: string, canvasPath: CanvasPath[]) => {
-        socket.emit(PlayerSocket.UpdateSignature, imageBase64, canvasPath);
+        emitAction(PlayerSocket.UpdateSignature, [imageBase64, canvasPath], undefined, { retryDelayMs: SIGNATURE_RETRY_DELAY_MS, replacePrevious: true });
         setIsEditingSignature(false);
     }
 

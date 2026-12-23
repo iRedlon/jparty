@@ -3,25 +3,25 @@ import { Player, SessionPlayers, SocketID, TriviaCategory, TriviaClue, TriviaClu
 // anybody can open their browser's dev tools and read everything we send them, so clients should only ever be sent what they're allowed to know
 
 // players only need enough of the board to select a clue. hosts also need to display a clue once it's been selected
+export function getClientTriviaClue(clue: TriviaClue, isPlayer: boolean) {
+    const hideClue = isPlayer || !clue.completed;
+
+    return {
+        ...clue,
+        question: hideClue ? "" : clue.question,
+        answer: hideClue ? "" : clue.answer,
+        bonus: clue.completed ? clue.bonus : TriviaClueBonus.None,
+        correctClientIDs: undefined
+    } as TriviaClue;
+}
+
 export function getClientTriviaRound(round: TriviaRound | undefined, isPlayer: boolean) {
     if (!round) {
         return;
     }
 
     const categories = round.categories.map(category => {
-        const clues = category.clues.map(clue => {
-            const hideClue = isPlayer || !clue.completed;
-
-            return {
-                ...clue,
-                question: hideClue ? "" : clue.question,
-                answer: hideClue ? "" : clue.answer,
-                bonus: clue.completed ? clue.bonus : TriviaClueBonus.None,
-                correctClientIDs: undefined
-            } as TriviaClue;
-        });
-
-        return { ...category, clues: clues } as TriviaCategory;
+        return { ...category, clues: category.clues.map(clue => getClientTriviaClue(clue, isPlayer)) } as TriviaCategory;
     });
 
     return { ...round, categories: categories } as TriviaRound;

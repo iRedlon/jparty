@@ -8,7 +8,7 @@ import {
 import { Socket } from "socket.io";
 
 import { playVoiceLine } from "./audio.js";
-import { getClientPlayers, getClientTriviaRound } from "./client-view.js";
+import { getClientPlayers, getClientTriviaClue, getClientTriviaRound } from "./client-view.js";
 import { Session } from "./session.js";
 import { addNewLeaderboardPlayer, getLeaderboardPlayers, getLeaderboardStats, recordLeaderboardGameStats } from "../api-requests/leaderboard-db.js";
 import { io } from "../controller.js";
@@ -194,6 +194,7 @@ export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
 
             if (isLeaving) {
                 releasePlayerDuties(session, socket.id);
+                attemptFinishResponseWindow(session);
             }
             else {
                 // players drop out for a second or two all the time. don't take anything away from them unless they're really gone
@@ -223,6 +224,14 @@ function releasePlayerDuties(session: Session, playerID: SocketID) {
     }
 }
 
+// a player just left, and they may have been the only one that everybody was still waiting on
+function attemptFinishResponseWindow(session: Session) {
+    if (session.canFinishResponseWindow()) {
+        // restarting a timeout back to 0 is meant to immediately trigger its callback
+        session.restartTimeout(SessionTimeoutType.ResponseWindow, 0);
+    }
+}
+
 function handlePlayerAway(sessionName: string, clientID: string) {
     let session = getSession(sessionName);
     if (!session) {
@@ -236,6 +245,7 @@ function handlePlayerAway(sessionName: string, clientID: string) {
 
     try {
         releasePlayerDuties(session, playerID);
+        attemptFinishResponseWindow(session);
         emitStateUpdate(sessionName);
     }
     catch (e) {
@@ -524,6 +534,9 @@ export function showAnnouncement(sessionName: string, announcement: SessionAnnou
         const forceHideAnnouncement = announcement === SessionAnnouncement.GameOver;
         io.in(sessionName).emit(HostServerSocket.HideAnnouncement, forceHideAnnouncement);
 
+        // hosts wait for the next state update before they hide it, so make sure they get one even if nothing has changed
+        session.sentStateUpdates.clear();
+
         session.setCurrentAnnouncement(undefined);
 
         callback();
@@ -548,16 +561,34 @@ export function emitStateUpdate(sessionName: string, socket?: Socket) {
 
     if (socket) {
         socket.emit(ServerSocket.UpdateSession, getSessionUpdate(session.players[socket.id] ? socket.id : undefined));
+
+        // this client may be ahead of everyone else now, so we can't make any assumptions about what they have
+        session.sentStateUpdates.clear();
         return;
+    }
+
+    const previousUpdates = session.sentStateUpdates;
+    session.sentStateUpdates = new Map();
+
+    // this gets called any time that something might have changed. it often turns out that nothing did, and phones shouldn't have to deal with that
+    const emitIfChanged = (clientIDs: SocketID[], sessionUpdate: SessionUpdate) => {
+        const key = clientIDs.join();
+        const serializedUpdate = JSON.stringify(sessionUpdate);
+
+        session.sentStateUpdates.set(key, serializedUpdate);
+
+        if (previousUpdates.get(key) !== serializedUpdate) {
+            io.to(clientIDs).emit(ServerSocket.UpdateSession, sessionUpdate);
+        }
     }
 
     const hostIDs = getHostOnlyIDs(session);
     if (hostIDs.length) {
-        io.to(hostIDs).emit(ServerSocket.UpdateSession, getSessionUpdate());
+        emitIfChanged(hostIDs, getSessionUpdate());
     }
 
     for (const playerID in session.players) {
-        io.to(playerID).emit(ServerSocket.UpdateSession, getSessionUpdate(playerID));
+        emitIfChanged([playerID], getSessionUpdate(playerID));
     }
 }
 
@@ -638,6 +669,35 @@ export function emitTriviaRoundUpdate(sessionName: string) {
     if (playerIDs.length) {
         io.to(playerIDs).emit(ServerSocket.UpdateTriviaRound, getClientTriviaRound(currentRound, true));
     }
+
+    session.sentTriviaRound = currentRound;
+}
+
+// a clue was just selected. there's no need to send the whole board again if that's the only thing about it that changed
+export function emitCurrentClueUpdate(sessionName: string) {
+    let session = getSession(sessionName);
+    if (!session) {
+        return;
+    }
+
+    const clue = session.getCurrentClue();
+
+    // everyone is still on the previous round's board
+    if (!clue || (session.sentTriviaRound !== session.getCurrentRound())) {
+        emitTriviaRoundUpdate(sessionName);
+        return;
+    }
+
+    const hostIDs = getHostOnlyIDs(session);
+    const playerIDs = Object.keys(session.players);
+
+    if (hostIDs.length) {
+        io.to(hostIDs).emit(ServerSocket.UpdateTriviaClue, session.categoryIndex, session.clueIndex, getClientTriviaClue(clue, false));
+    }
+
+    if (playerIDs.length) {
+        io.to(playerIDs).emit(ServerSocket.UpdateTriviaClue, session.categoryIndex, session.clueIndex, getClientTriviaClue(clue, true));
+    }
 }
 
 export function emitClueYearRangeUpdate(sessionName: string, socket?: Socket) {
@@ -680,13 +740,10 @@ export function emitGamePreviewUpdate(sessionName: string, socket?: Socket) {
 }
 
 export async function emitLeaderboardUpdate(socket: Socket) {
-    socket.emit(HostServerSocket.UpdateLeaderboardPlayers, LeaderboardType.AllTime, await getLeaderboardPlayers(LeaderboardType.AllTime));
-    socket.emit(HostServerSocket.UpdateLeaderboardPlayers, LeaderboardType.Monthly, await getLeaderboardPlayers(LeaderboardType.Monthly));
-    socket.emit(HostServerSocket.UpdateLeaderboardPlayers, LeaderboardType.Weekly, await getLeaderboardPlayers(LeaderboardType.Weekly));
-
-    socket.emit(HostServerSocket.UpdateLeaderboardStats, LeaderboardType.AllTime, await getLeaderboardStats(LeaderboardType.AllTime));
-    socket.emit(HostServerSocket.UpdateLeaderboardStats, LeaderboardType.Monthly, await getLeaderboardStats(LeaderboardType.Monthly));
-    socket.emit(HostServerSocket.UpdateLeaderboardStats, LeaderboardType.Weekly, await getLeaderboardStats(LeaderboardType.Weekly));
+    await Promise.all(Object.values(LeaderboardType).flatMap(type => [
+        getLeaderboardPlayers(type).then(players => socket.emit(HostServerSocket.UpdateLeaderboardPlayers, type, players)),
+        getLeaderboardStats(type).then(stats => socket.emit(HostServerSocket.UpdateLeaderboardStats, type, stats))
+    ]));
 }
 
 // an error in one session should never affect any of the others. this handles errors from both regular and async callbacks,

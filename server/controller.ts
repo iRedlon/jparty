@@ -9,6 +9,7 @@ import { Server, Socket } from "socket.io";
 import { fileURLToPath } from "url";
 
 import { handleSubmitFeedback } from "./api-requests/feedback.js";
+import { warmCategoryIDCache } from "./api-requests/trivia-db.js";
 import { streamVoiceAudio } from "./api-requests/tts.js";
 import { debugLog, LogCategory, LogVerbosity } from "./misc/log.js";
 import handleCheatEvent from "./session/handle-cheat-event.js";
@@ -22,7 +23,10 @@ dotenv.config({ quiet: true });
 const app = express();
 const server = createServer(app);
 
-export const io = new Server(server, { pingInterval: 5000, pingTimeout: 8000 });
+// a really detailed signature can go over the default message size limit (1MB) which would disconnect the player who drew it
+const MAX_MESSAGE_SIZE_BYTES = 4 * 1024 * 1024;
+
+export const io = new Server(server, { pingInterval: 5000, pingTimeout: 8000, maxHttpBufferSize: MAX_MESSAGE_SIZE_BYTES });
 const port = process.env.PORT || 3000;
 
 // gzip responses (most importantly the client JS bundle, which every new visitor downloads)
@@ -30,7 +34,12 @@ app.use(compression());
 
 // serve react files from the client build folder
 let dirname = path.dirname(fileURLToPath(import.meta.url));
-app.use(express.static(path.join(dirname, "../../client/build")));
+const clientBuildPath = path.join(dirname, "../../client/build");
+
+// the name of every file in the assets folder includes a hash of its contents. a file with the same name will never change, so clients can keep it forever
+// everything else (most importantly index.html, which decides which assets to use) still needs to be checked for changes every time
+app.use("/assets", express.static(path.join(clientBuildPath, "assets"), { immutable: true, maxAge: "1y", index: false }));
+app.use(express.static(clientBuildPath));
 
 // serve the QA dashboard
 if (process.env.DEBUG_MODE) {
@@ -72,8 +81,8 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
         getSession((socket as any).sessionName)?.updatePlayerNetwork(socket.id, rttMs);
     });
 
-    socket.on(ClientSocket.Action, (actionID: string, event: PlayerSocket, args: any[], callback: ClientSocketCallback[ClientSocket.Action]) => {
-        const result = handlePlayerAction(socket, actionID, event, args);
+    socket.on(ClientSocket.Action, async (actionID: string, event: PlayerSocket, args: any[], callback: ClientSocketCallback[ClientSocket.Action]) => {
+        const result = await handlePlayerAction(socket, actionID, event, args);
 
         if (typeof callback === "function") {
             callback(result);
@@ -109,6 +118,9 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 });
 
 server.listen(port, () => debugLog(LogCategory.Server, `server is running at port: ${port}`, LogVerbosity.Normal));
+
+// the first game after a restart shouldn't have to wait for this
+warmCategoryIDCache();
 
 // a promise that failed without anybody handling it shouldn't end every game on the server
 process.on("unhandledRejection", (error) => console.error(error));

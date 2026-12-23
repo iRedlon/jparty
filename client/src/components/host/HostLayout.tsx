@@ -15,7 +15,7 @@ import Announcement from "./HostAnnouncement";
 import { LayoutContext } from "../common/Layout";
 import ServerMessageAlert from "../common/ServerMessage";
 import Timer from "../common/Timer";
-import { getSpeechSynthesisVoices, playAudio, playOpenAIVoice, playSpeechSynthesisVoice, setMusicEndingAfterCurrentTrack, subscribeToMuteState, isAudioMuted, unlockVoiceAudio } from "../../misc/audio";
+import { getSpeechSynthesisVoices, initializeAudio, playAudio, playOpenAIVoice, playSpeechSynthesisVoice, setMusicEndingAfterCurrentTrack, subscribeToMuteState, isAudioMuted, unlockVoiceAudio } from "../../misc/audio";
 import { addMockSocketEventHandler, removeMockSocketEventHandler } from "../../misc/mock-socket";
 import { estimateClientTimeMs, socket } from "../../misc/socket";
 import { HOST_TRANSITION_TIMEOUT_MS, Layer } from "../../misc/ui-constants";
@@ -59,7 +59,8 @@ export default function HostLayout() {
 
     useEffect(() => {
         getSpeechSynthesisVoices();
-        
+        initializeAudio();
+
         socket.on(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
         socket.on(HostServerSocket.UpdateLeaderboardStats, handleUpdateLeaderboardStats);
         socket.on(HostServerSocket.PlayAudio, handlePlayAudio);

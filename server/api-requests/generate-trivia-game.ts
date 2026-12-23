@@ -168,7 +168,12 @@ async function generateFinalWagerCategory(gameSettings: TriviaGameSettings, roun
     return triviaCategory;
 }
 
-async function generateTriviaRound(gameSettings: TriviaGameSettings, roundSettings: TriviaRoundSettings, deadlineMs: number) {
+// how many times we'll skip over a category that already appeared in another round. there may not be enough of them to go around if the
+// year range is really small, and repeating a category is better than not having a game at all
+const MAX_REPEAT_CATEGORY_SKIPS = 20;
+
+// usedCategoryIDs is shared by every round in the game
+async function generateTriviaRound(gameSettings: TriviaGameSettings, roundSettings: TriviaRoundSettings, usedCategoryIDs: Set<number>, deadlineMs: number) {
     let triviaRound = new TriviaRound(roundSettings, []);
 
     if (isFinalWagerRound(roundSettings)) {
@@ -184,40 +189,41 @@ async function generateTriviaRound(gameSettings: TriviaGameSettings, roundSettin
             LogVerbosity.Normal);
     }
 
-    let usedCategoryIDs: number[] = [];
     let hasQuotationCategory = false;
+    let numRepeatCategorySkips = 0;
 
     while (triviaRound.categories.length < roundSettings.numCategories) {
         checkGameGenerationTimeout(deadlineMs);
 
-        let triviaCategory;
+        // request everything we still need at once. some of them might not work out, in which case we'll go around again
+        const numRemainingCategories = roundSettings.numCategories - triviaRound.categories.length;
+        const triviaCategories = await Promise.all(Array.from({ length: numRemainingCategories }, () => generateTriviaCategory(gameSettings, roundSettings, deadlineMs)));
 
-        try {
-            triviaCategory = await generateTriviaCategory(gameSettings, roundSettings, deadlineMs);
-        }
-        catch (e) {
-            throw e;
-        }
-
-        if (!triviaCategory) {
-            continue;
-        }
-
-        if (usedCategoryIDs.includes(triviaCategory.id)) {
-            continue;
-        }
-
-        if (getQuotedCategoryTexts(triviaCategory.name).length) {
-            const roundHasAllWager = (roundSettings.clueBonusCounts[TriviaClueBonus.AllWager] || 0) > 0;
-            if (hasQuotationCategory || roundHasAllWager) {
+        for (const triviaCategory of triviaCategories) {
+            if (!triviaCategory) {
                 continue;
             }
 
-            hasQuotationCategory = true;
-        }
+            if (triviaRound.categories.some(category => category.id === triviaCategory.id)) {
+                continue;
+            }
 
-        triviaRound.categories.push(triviaCategory);
-        usedCategoryIDs.push(triviaCategory.id);
+            if (usedCategoryIDs.has(triviaCategory.id) && (++numRepeatCategorySkips <= MAX_REPEAT_CATEGORY_SKIPS)) {
+                continue;
+            }
+
+            if (getQuotedCategoryTexts(triviaCategory.name).length) {
+                const roundHasAllWager = (roundSettings.clueBonusCounts[TriviaClueBonus.AllWager] || 0) > 0;
+                if (hasQuotationCategory || roundHasAllWager) {
+                    continue;
+                }
+
+                hasQuotationCategory = true;
+            }
+
+            triviaRound.categories.push(triviaCategory);
+            usedCategoryIDs.add(triviaCategory.id);
+        }
     }
 
     return triviaRound;
@@ -304,25 +310,8 @@ export async function generateTriviaGame(gameSettings: TriviaGameSettings) {
     // terminate this game generation attempt if it takes too long
     const deadlineMs = Date.now() + GAME_GENERATION_TIMEOUT_DURATION_MS;
 
-    let roundIndex = 0;
-
-    while (triviaGame.rounds.length < gameSettings.roundSettings.length) {
-        checkGameGenerationTimeout(deadlineMs);
-
-        let roundSettings = gameSettings.roundSettings[roundIndex];
-
-        let triviaRound;
-
-        try {
-            triviaRound = await generateTriviaRound(gameSettings, roundSettings, deadlineMs);
-        }
-        catch (e) {
-            throw e;
-        }
-
-        triviaGame.rounds.push(triviaRound);
-        roundIndex++;
-    }
+    const usedCategoryIDs = new Set<number>();
+    triviaGame.rounds = await Promise.all(gameSettings.roundSettings.map(roundSettings => generateTriviaRound(gameSettings, roundSettings, usedCategoryIDs, deadlineMs)));
 
     debugLog(LogCategory.TriviaDatabase, `finished generating trivia game`, LogVerbosity.Normal);
     debugLog(LogCategory.TriviaDatabase, triviaGame, LogVerbosity.VeryVerbose);

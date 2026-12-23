@@ -25,6 +25,7 @@ export enum ServerSocket {
     UpdateSession = "server_update_session",
     UpdateSignatures = "server_update_signatures",
     UpdateTriviaRound = "server_update_trivia_round",
+    UpdateTriviaClue = "server_update_trivia_clue",
     SelectClue = "server_select_clue",
     UpdateSpotlightResponderID = "server_update_spotlight_responder_id",
     StartTimeout = "server_start_timeout",
@@ -114,7 +115,6 @@ export enum PlayerSocket {
 
 export type PlayerSocketCallback = {
     [PlayerSocket.Connect]: (resetSessionName: boolean, resetPlayerName: boolean) => any;
-    [PlayerSocket.StartGame]: (success: boolean) => any;
 }
 
 export class ServerSocketMessage {

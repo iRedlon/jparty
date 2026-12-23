@@ -6,7 +6,7 @@ import { useContext, useEffect, useState } from "react";
 import { buzzerUnmountTimeMs } from "./PlayerBuzzer";
 import PlayerScoreboard from "./PlayerScoreboard";
 import { LayoutContext } from "../common/Layout";
-import { socket } from "../../misc/socket";
+import { emitAction } from "../../misc/socket";
 
 interface PlayerIdleProps {
     setIsEditingSignature: Function,
@@ -29,7 +29,7 @@ export default function PlayerIdle({ setIsEditingSignature, promptStartGame }: P
     }
 
     useEffect(() => {
-        // turn off the loading animation on state change in case the callback in emitStartGame doesn't work for some reason
+        // the game started, so we're done loading
         if (isLoading && context.sessionState > SessionState.Lobby) {
             setIsLoading(false);
         }
@@ -39,9 +39,7 @@ export default function PlayerIdle({ setIsEditingSignature, promptStartGame }: P
         setIsConfirmingStartGame(false);
         setIsLoading(true);
 
-        socket.emit(PlayerSocket.StartGame, () => {
-            setIsLoading(false);
-        });
+        emitAction(PlayerSocket.StartGame, [], () => setIsLoading(false));
     }
 
     return (
