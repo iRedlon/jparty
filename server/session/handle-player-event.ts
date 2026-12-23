@@ -10,7 +10,7 @@ import { Session } from "./session.js";
 import { TelemetryEvent, sendTelemetryEvent } from "../misc/telemetry.js";
 import {
     attemptAccelerateWindowOpen, attemptReconnectPlayer, broadcastSignature, emitPlayerResponsesUpdate, emitServerError, emitStateUpdate,
-    emitTriviaRoundUpdate, getSession, handleDisconnect, joinSession, restartTimeout, showAnnouncement, startPositionChangeAnimation,
+    emitTriviaRoundUpdate, getSession, handleDisconnect, joinSessionAsPlayer, restartTimeout, showAnnouncement, startPositionChangeAnimation,
     startTimeout, stopTimeout, updateLeaderboard
 } from "./session-utils.js";
 import { io } from "../controller.js";
@@ -56,7 +56,7 @@ function handleConnect(socket: Socket, sessionName: string, clientID: string, pl
     }
     else {
         session.connectPlayer(socket.id, clientID, playerName);
-        joinSession(socket, sessionName);
+        joinSessionAsPlayer(socket, sessionName);
     }
 
     emitStateUpdate(sessionName);

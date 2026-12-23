@@ -292,8 +292,10 @@ export class Session {
         }
     }
 
-    // if this player was holding up the game, pass that responsibility off to someone else
+    // if this player was holding up the game, pass that responsibility off to someone else. returns whether they gave up the clue selection
     releasePlayerDuties(playerID: SocketID) {
+        let releasedClueSelection = false;
+
         // whether they left on purpose or have been gone for too long: stop holding their place
         this.getPlayerNetworkInfo(playerID).disconnectTimeMs = 0;
 
@@ -302,12 +304,15 @@ export class Session {
             this.clueSelectorID = "";
             this.resetClueSelection();
             this.promptClueSelection();
+            releasedClueSelection = true;
         }
 
         if (playerID === this.gameStarterID) {
             this.gameStarterID = "";
             this.promptGameStarter();
         }
+
+        return releasedClueSelection;
     }
 
     getPlayerIDByClientID(clientID: string) {

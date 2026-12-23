@@ -147,6 +147,19 @@ function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineTy
                 }
             }
             break;
+        // the previous clue selector left, or something else went wrong, and someone new has to take over. this has nothing to do with how the
+        // last clue went, so don't congratulate anyone for it
+        case VoiceLineType.ClueSelectorChanged:
+            {
+                if (!session.players[session.clueSelectorID]) {
+                    debugLog(LogCategory.Voice, "early out. session didn't have a clue selector", LogVerbosity.Verbose);
+                    break;
+                }
+
+                voiceLine = getRandomChoiceNoRepeat(session.isFirstClueSelection() ?
+                    FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES : PROMPT_CLUE_SELECTION_VOICE_LINES);
+            }
+            break;
         case VoiceLineType.ReadClueSelection:
             {
                 const category = session.getCurrentCategory();

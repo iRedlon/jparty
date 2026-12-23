@@ -161,6 +161,10 @@ export function joinSessionAsPlayer(socket: Socket, sessionName: string, signatu
     if (!session.currentAnnouncement && (session.state === SessionState.PromptClueSelection) && (session.getConnectedPlayerIDs().length === 1)) {
         session.resetClueSelection();
         session.promptClueSelection();
+
+        if (session.hasNewClueSelector()) {
+            playVoiceLine(sessionName, VoiceLineType.ClueSelectorChanged);
+        }
     }
 
     // check if this player needs to become the game starter
@@ -190,7 +194,7 @@ export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
             attemptAccelerateWindowOpen(session.name);
 
             if (isLeaving) {
-                session.releasePlayerDuties(socket.id);
+                releasePlayerDuties(session, socket.id);
             }
             else {
                 // players drop out for a second or two all the time. don't take anything away from them unless they're really gone
@@ -211,6 +215,15 @@ export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
     }
 }
 
+function releasePlayerDuties(session: Session, playerID: SocketID) {
+    const releasedClueSelection = session.releasePlayerDuties(playerID);
+
+    // the selection changed hands without a clue being played, so let everyone know whose turn it is now
+    if (releasedClueSelection) {
+        playVoiceLine(session.name, VoiceLineType.ClueSelectorChanged);
+    }
+}
+
 function handlePlayerAway(sessionName: string, clientID: string) {
     let session = getSession(sessionName);
     if (!session) {
@@ -223,7 +236,7 @@ function handlePlayerAway(sessionName: string, clientID: string) {
     }
 
     try {
-        session.releasePlayerDuties(playerID);
+        releasePlayerDuties(session, playerID);
         emitStateUpdate(sessionName);
     }
     catch (e) {
@@ -655,5 +668,15 @@ export function emitServerError(error: any, socket?: Socket, sessionName?: strin
     if (session.state > SessionState.Lobby) {
         session.forcePromptClueSelection();
         emitStateUpdate(sessionName);
+
+        if (session.hasNewClueSelector()) {
+            // we're already recovering from an error, and it may have come from the voice line itself. don't let another one take down the server
+            try {
+                playVoiceLine(sessionName, VoiceLineType.ClueSelectorChanged);
+            }
+            catch (e) {
+                console.error(e);
+            }
+        }
     }
 }

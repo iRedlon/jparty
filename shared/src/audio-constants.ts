@@ -67,7 +67,8 @@ export enum VoiceLineType {
     RevealClueDecision,
     ShowCorrectAnswer,
     RevealAllWagerCategory,
-    IntroduceAllWagerClue
+    IntroduceAllWagerClue,
+    ClueSelectorChanged
 }
 
 // "voice line variables" are used to inject live game data into voice lines without needing to construct voice line strings during runtime
