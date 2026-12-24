@@ -680,7 +680,7 @@ export default function MenuPanel_Settings({
 
                 <Flex justify="center" mt={5}>
                   <Checkbox
-                    isDisabled={backgroundTheme === BackgroundTheme.Kaleidoscope || backgroundTheme === BackgroundTheme.Holiday}
+                    isDisabled={backgroundTheme === BackgroundTheme.Kaleidoscope}
                     isChecked={backgroundParticlesEnabled}
                     onChange={(e) =>
                       selectBackgroundParticlesEnabled(e.target.checked)

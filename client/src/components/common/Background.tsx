@@ -21,9 +21,8 @@ export default function Background() {
     const [theme, setTheme] = useState(getBackgroundTheme());
     const [particlesEnabled, setParticlesEnabled] = useState(getBackgroundParticlesEnabled());
 
-    // the holiday theme always has its snow, and the kaleidoscope theme never has particles
-    const isHoliday = theme === BackgroundTheme.Holiday;
-    const showParticles = isHoliday || (theme !== BackgroundTheme.Kaleidoscope && particlesEnabled);
+    // the kaleidoscope theme never has particles
+    const showParticles = theme !== BackgroundTheme.Kaleidoscope && particlesEnabled;
 
     useEffect(() => {
         const handleThemeChange = () => {
@@ -58,7 +57,7 @@ export default function Background() {
     }, [theme]);
 
     return (
-        <div className={isHoliday ? "background holiday-background" : "background"}>
+        <div className="background">
             {showParticles && <Suspense fallback={null}>
                 <BackgroundParticles theme={theme} />
             </Suspense>}

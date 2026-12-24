@@ -9,56 +9,6 @@ interface BackgroundParticlesProps {
     theme: BackgroundTheme
 }
 
-const SNOW_OPTIONS: ISourceOptions = {
-    fpsLimit: 60,
-    particles: {
-        number: {
-            value: 120,
-            density: {
-                enable: true,
-                width: 1920,
-                height: 1080
-            }
-        },
-        paint: {
-            fill: {
-                enable: true,
-                color: {
-                    value: BACKGROUND_THEME_COLORS[BackgroundTheme.Holiday].accentColor,
-                }
-            }
-        },
-        shape: {
-            type: "circle",
-        },
-        move: {
-            direction: "bottom",
-            enable: true,
-            outModes: {
-                default: "out",
-            },
-            speed: {
-                min: 0.5,
-                max: 1.5,
-            },
-            straight: false
-        },
-        size: {
-            value: {
-                min: 1.5,
-                max: 4,
-            }
-        },
-        opacity: {
-            value: {
-                min: 0.3,
-                max: 0.8,
-            }
-        }
-    },
-    detectRetina: false
-};
-
 export default function BackgroundParticles({ theme }: BackgroundParticlesProps) {
     const themeColors = BACKGROUND_THEME_COLORS[theme];
 
@@ -121,7 +71,7 @@ export default function BackgroundParticles({ theme }: BackgroundParticlesProps)
 
     return (
         <ParticlesProvider init={loadSlim}>
-            <Particles key={theme} id={"tsparticles"} options={theme === BackgroundTheme.Holiday ? SNOW_OPTIONS : particlesOptions} />
+            <Particles key={theme} id={"tsparticles"} options={particlesOptions} />
         </ParticlesProvider>
     );
 }
