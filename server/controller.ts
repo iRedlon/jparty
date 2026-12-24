@@ -3,26 +3,29 @@ import compression from "compression";
 import dotenv from "dotenv";
 import express from "express";
 import { createServer } from "http";
-import { CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket } from "jparty-shared";
+import { CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket, SignatureVersions } from "jparty-shared";
 import path from "path";
 import { Server, Socket } from "socket.io";
 import { fileURLToPath } from "url";
 
 import { handleSubmitFeedback } from "./api-requests/feedback.js";
-import { streamVoiceAudio } from "./api-requests/tts.js";
+import { warmCategoryIDCache } from "./api-requests/trivia-db.js";
+import { sendVoiceAudio } from "./api-requests/tts.js";
 import { debugLog, LogCategory, LogVerbosity } from "./misc/log.js";
 import handleCheatEvent from "./session/handle-cheat-event.js";
 import handleHostEvent from "./session/handle-host-event.js";
-import handlePlayerEvent from "./session/handle-player-event.js";
-import { handleAttemptReconnect, handleDisconnect, sessions } from "./session/session-utils.js";
+import handlePlayerEvent, { handlePlayerAction } from "./session/handle-player-event.js";
+import { getSession, handleAttemptReconnect, handleDisconnect, sessions } from "./session/session-utils.js";
 //import { resetLeaderboard } from "./api-requests/leaderboard-db.js";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const app = express();
 const server = createServer(app);
 
-export const io = new Server(server, { pingInterval: 10000, pingTimeout: 10000 });
+const MAX_MESSAGE_SIZE_BYTES = 4 * 1024 * 1024;
+
+export const io = new Server(server, { pingInterval: 5000, pingTimeout: 8000, maxHttpBufferSize: MAX_MESSAGE_SIZE_BYTES });
 const port = process.env.PORT || 3000;
 
 // gzip responses (most importantly the client JS bundle, which every new visitor downloads)
@@ -30,14 +33,17 @@ app.use(compression());
 
 // serve react files from the client build folder
 let dirname = path.dirname(fileURLToPath(import.meta.url));
-app.use(express.static(path.join(dirname, "../../client/build")));
+const clientBuildPath = path.join(dirname, "../../client/build");
+
+app.use("/assets", express.static(path.join(clientBuildPath, "assets"), { immutable: true, maxAge: "1y", index: false }));
+app.use(express.static(clientBuildPath));
 
 // serve the QA dashboard
 if (process.env.DEBUG_MODE) {
     app.get("/qa", (_req, res) => res.sendFile(path.join(dirname, "../../client/qa-dashboard.html")));
 }
 
-app.get("/api/voice", streamVoiceAudio);
+app.get("/api/voice", sendVoiceAudio);
 
 io.on(ReservedEvent.Connection, (socket: Socket) => {
     if (process.env.DEBUG_MODE) {
@@ -50,8 +56,8 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 
     // client socket events can be emitted by any client so we don't handle them as host or player events specifically
     // todo: if there ends up being a lot more of these they should be in their own "handle-client-events" file
-    socket.on(ClientSocket.AttemptReconnect, (sessionName: string, clientID: string, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) => {
-        handleAttemptReconnect(socket, sessionName, clientID, callback);
+    socket.on(ClientSocket.AttemptReconnect, (sessionName: string, clientID: string, signatureVersions: SignatureVersions, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) => {
+        handleAttemptReconnect(socket, sessionName, clientID, signatureVersions, callback);
     });
 
     socket.on(ClientSocket.SubmitFeedback, (feedback: Feedback) => {
@@ -63,9 +69,20 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
         }
     });
 
-    socket.on(ClientSocket.SyncClock, (callback: ClientSocketCallback[ClientSocket.SyncClock]) => {
+    socket.on(ClientSocket.SyncClock, (rttMs: number | null, callback: ClientSocketCallback[ClientSocket.SyncClock]) => {
         if (typeof callback === "function") {
             callback(Date.now());
+        }
+
+        // clients sync their clock on a regular interval, so this also tells us how laggy each player is and whether they're still responsive
+        getSession((socket as any).sessionName)?.updatePlayerNetwork(socket.id, rttMs);
+    });
+
+    socket.on(ClientSocket.Action, async (actionID: string, event: PlayerSocket, args: any[], callback: ClientSocketCallback[ClientSocket.Action]) => {
+        const result = await handlePlayerAction(socket, actionID, event, args);
+
+        if (typeof callback === "function") {
+            callback(result);
         }
     });
 
@@ -99,6 +116,10 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 
 server.listen(port, () => debugLog(LogCategory.Server, `server is running at port: ${port}`, LogVerbosity.Normal));
 
+warmCategoryIDCache();
+
+process.on("unhandledRejection", (error) => console.error(error));
+
 ["SIGINT", "SIGTERM", "SIGQUIT", "uncaughtException"].forEach(signal => process.on(signal, (error) => {
     if (error) {
         console.error(error);
@@ -109,7 +130,7 @@ server.listen(port, () => debugLog(LogCategory.Server, `server is running at por
     // if the server is shutting down for any reason, log all of the sessions in progress so we can assess the damage (if any)
     if (process.env.NODE_ENV === "production") {
         try {
-            const sessionSnapshots = Object.values(sessions).map(session => ({
+            const sessionSnapshots = [...sessions.values()].map(session => ({
                 name: session.name,
                 state: session.state,
                 gameCount: session.gameCount,

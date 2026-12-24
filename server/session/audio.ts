@@ -3,15 +3,17 @@ import {
     ALL_PLAY_REVEAL_CLUE_DECISION_VOICE_LINES, AudioType, CLEARED_CATEGORY_PROMPT_CLUE_SELECTION_VOICE_LINES,
     DISPLAY_CORRECT_ANSWER_VOICE_LINES, FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES, FIRST_WAGER_BONUS_VOICE_LINES, getOrdinalString,
     getRandomChoiceNoRepeat, HostServerSocket,
-    INTRODUCE_ALL_WAGER_CLUE_VOICE_LINES, LAST_WAGER_BONUS_VOICE_LINES, LEADERBOARD_GAME_OVER_VOICE_LINES, LEADERBOARD_TYPE_DISPLAY_NAMES,
+    INTRODUCE_ALL_WAGER_CLUE_VOICE_LINES, INTRODUCE_CATEGORIES_VOICE_LINES, LAST_WAGER_BONUS_VOICE_LINES, LEADERBOARD_GAME_OVER_VOICE_LINES, LEADERBOARD_TYPE_DISPLAY_NAMES,
     PROMPT_CLUE_SELECTION_VOICE_LINES, QUOTED_LETTER_CATEGORY_VOICE_LINES, QUOTED_MULTIPLE_CATEGORY_VOICE_LINES, QUOTED_OTHER_CATEGORY_VOICE_LINES,
-    QUOTED_WORD_CATEGORY_VOICE_LINES, READ_CLUE_SELECTION_VOICE_LINE, READ_FIRST_CATEGORY_NAME_VOICE_LINES, READ_LAST_CATEGORY_NAME_VOICE_LINES,
+    QUOTED_WORD_CATEGORY_VOICE_LINES, READ_CLUE_SELECTION_VOICE_LINE, READ_FIRST_CATEGORY_NAME_VOICE_LINE, READ_LAST_CATEGORY_NAME_VOICE_LINES,
     READ_MIDDLE_CATEGORY_NAME_VOICE_LINES, REVEAL_ALL_WAGER_CATEGORY_VOICE_LINE, SECOND_WAGER_BONUS_VOICE_LINES, SESSION_ANNOUNCEMENT_VOICE_LINES,
-    SessionAnnouncement, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, TriviaClueBonus, VoiceLineType, VoiceLineVariable, WELCOME_VOICE_LINES,
+    SessionAnnouncement, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, TriviaClueBonus,
+    VoiceLineType, VoiceLineVariable, WELCOME_VOICE_LINES,
 } from "jparty-shared";
 
+import { Session } from "./session.js";
 import { getSession } from "./session-utils.js";
-import { shouldStreamVoiceAudio } from "../api-requests/tts.js";
+import { canUseModernVoice, preloadVoiceAudio } from "../api-requests/tts.js";
 import { io } from "../controller.js";
 import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatSpokenVoiceLine, getQuotedCategoryTexts } from "../misc/text-utils.js";
@@ -33,17 +35,22 @@ function joinQuotedCategoryTexts(quotedTexts: string[]) {
     return `${quotedTexts.slice(0, -1).join(", ")} and ${quotedTexts[quotedTexts.length - 1]}`;
 }
 
-export async function playVoiceLine(sessionName: string, type: VoiceLineType, delayMs: number = 0) {
-    let session = getSession(sessionName);
-    if (!session) {
-        return;
-    }
-
-    debugLog(LogCategory.Voice, `playing voice line of type: ${VoiceLineType[type]}`, LogVerbosity.Verbose);
-
+function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineType) {
     let voiceLine: string = "";
 
+    const readingCategoryName = session.getCurrentRound()?.categories[session.readingCategoryIndex]?.name;
+
     switch (type) {
+        case VoiceLineType.IntroduceCategories:
+            {
+                voiceLine = getRandomChoiceNoRepeat(INTRODUCE_CATEGORIES_VOICE_LINES);
+
+                // tack on an extra line welcoming players to the game
+                if (session.roundIndex === 0) {
+                    voiceLine = `${getRandomChoiceNoRepeat(WELCOME_VOICE_LINES)} ${voiceLine}`;
+                }
+            }
+            break;
         case VoiceLineType.ReadCategoryName:
             {
                 const currentRound = session.getCurrentRound();
@@ -52,12 +59,7 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
                 }
 
                 if (session.readingCategoryIndex === 0) {
-                    voiceLine = getRandomChoiceNoRepeat(READ_FIRST_CATEGORY_NAME_VOICE_LINES);
-
-                    if (session.roundIndex === 0) {
-                        // if we're reading the first category for the first round, tack on an extra line welcoming players to the game
-                        voiceLine = getRandomChoiceNoRepeat(WELCOME_VOICE_LINES) + voiceLine;
-                    }
+                    voiceLine = READ_FIRST_CATEGORY_NAME_VOICE_LINE;
                 }
                 else if (session.readingCategoryIndex === (currentRound.settings.numCategories - 1)) {
                     voiceLine = getRandomChoiceNoRepeat(READ_LAST_CATEGORY_NAME_VOICE_LINES);
@@ -66,7 +68,7 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
                     voiceLine = getRandomChoiceNoRepeat(READ_MIDDLE_CATEGORY_NAME_VOICE_LINES);
                 }
 
-                const quotedTexts = getQuotedCategoryTexts(session.getReadingCategory()?.name || "");
+                const quotedTexts = getQuotedCategoryTexts(readingCategoryName || "");
                 if (quotedTexts.length > 1) {
                     voiceLine += `. ${getRandomChoiceNoRepeat(QUOTED_MULTIPLE_CATEGORY_VOICE_LINES)}`;
                 }
@@ -122,7 +124,7 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
                 const finalCluePosition = session.getCurrentRound()?.getFinalCluePosition();
                 if (finalCluePosition) {
                     debugLog(LogCategory.Voice, "early out. trying to prompt clue selection on the final clue", LogVerbosity.Verbose);
-                    return;
+                    break;
                 }
 
                 const currentCategory = session.getCurrentCategory();
@@ -139,6 +141,17 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
                     voiceLine = getRandomChoiceNoRepeat(session.isFirstClueSelection() ?
                         FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES : PROMPT_CLUE_SELECTION_VOICE_LINES);
                 }
+            }
+            break;
+        case VoiceLineType.ClueSelectorChanged:
+            {
+                if (!session.players[session.clueSelectorID]) {
+                    debugLog(LogCategory.Voice, "early out. session didn't have a clue selector", LogVerbosity.Verbose);
+                    break;
+                }
+
+                voiceLine = getRandomChoiceNoRepeat(session.isFirstClueSelection() ?
+                    FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES : PROMPT_CLUE_SELECTION_VOICE_LINES);
             }
             break;
         case VoiceLineType.ReadClueSelection:
@@ -188,13 +201,11 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
     }
 
     if (!voiceLine) {
-        debugLog(LogCategory.Voice, "early out. no valid voice line", LogVerbosity.Verbose);
-        return;
+        return "";
     }
 
     voiceLine = voiceLine.replace(VoiceLineVariable.RoundNumber, `${session.roundIndex + 1}`);
 
-    const readingCategoryName = session.getReadingCategory()?.name;
     if (readingCategoryName) {
         voiceLine = voiceLine.replace(VoiceLineVariable.ReadingCategoryName, readingCategoryName);
 
@@ -236,21 +247,45 @@ export async function playVoiceLine(sessionName: string, type: VoiceLineType, de
         }
     }
 
-    voiceLine = formatSpokenVoiceLine(voiceLine, type);
+    return formatSpokenVoiceLine(voiceLine, type);
+}
+
+// a clue was just selected. use the time before we start reading it to load its audio, since everyone will be waiting on it in silence
+export function preloadClueVoiceLine(sessionName: string) {
+    const session = getSession(sessionName);
+    if (session && canUseModernVoice(session.voiceType)) {
+        preloadVoiceAudio(session, buildVoiceLine(sessionName, session, VoiceLineType.ReadClue));
+    }
+}
+
+export function playVoiceLine(sessionName: string, type: VoiceLineType, delayMs: number = 0) {
+    let session = getSession(sessionName);
+    if (!session) {
+        return;
+    }
+
+    debugLog(LogCategory.Voice, `playing voice line of type: ${VoiceLineType[type]}`, LogVerbosity.Verbose);
+
+    const voiceLine = buildVoiceLine(sessionName, session, type);
+    if (!voiceLine) {
+        debugLog(LogCategory.Voice, "early out. no valid voice line", LogVerbosity.Verbose);
+        return;
+    }
+
     session.setCurrentVoiceLine(voiceLine);
 
     debugLog(LogCategory.Voice, `final spoken voice line: \"${voiceLine}\"`, LogVerbosity.Verbose);
 
-    const streamAudio = shouldStreamVoiceAudio(session.voiceType);
+    const useModernVoice = canUseModernVoice(session.voiceType);
 
-    // a delay gives whatever sound is currently playing some room to breathe before the host starts talking over it
+    // a delay gives whatever is currently happening some room to breathe before the host starts talking over it
     const emitPlayVoice = () => {
         let session = getSession(sessionName);
         if (!session || (session.currentVoiceLine !== voiceLine)) {
             return;
         }
 
-        io.to(Object.keys(session.hosts)).emit(HostServerSocket.PlayVoice, session.voiceType, voiceLine, streamAudio, session.voiceSpeed);
+        io.to(Object.keys(session.hosts)).emit(HostServerSocket.PlayVoice, session.voiceType, voiceLine, useModernVoice, session.voiceSpeed);
     }
 
     if (delayMs > 0) {

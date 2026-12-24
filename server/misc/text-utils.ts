@@ -59,8 +59,8 @@ export function formatSpokenVoiceLine(text: string, type: VoiceLineType) {
     // "_____" should be spoken as "blank"
     text = text.replace(/_+/g, "blank");
 
-    // "...." shouldn't be spoken but rather, create a pause in speech
-    text = text.replace(/\.+/g, ";");
+    // "...." shouldn't be spoken but rather, create a pause in speech. leave single periods alone, they could be part of something like "3.5" or "U.S."
+    text = text.replace(/\.{2,}/g, ";");
 
     if (type === VoiceLineType.Announcement) {
         // prefer to say "... for one hundred" instead of "... for one hundred dollars", for example

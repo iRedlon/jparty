@@ -1,5 +1,5 @@
 
-import { AttemptReconnectResult } from "./session-constants";
+import { AttemptReconnectResult, SessionPlayers, SessionState, SocketID } from "./session-constants";
 import { TriviaCategory } from "./trivia-game";
 
 // events whose names are specifically reserved by socket.io or built-in JS
@@ -22,22 +22,43 @@ export enum ServerSocket {
     UpdateSessionName = "server_update_session_name",
     UpdateSessionState = "server_update_session_state",
     UpdateSessionPlayers = "server_update_session_players",
+    UpdateSession = "server_update_session",
+    UpdateSignatures = "server_update_signatures",
     UpdateTriviaRound = "server_update_trivia_round",
+    UpdateTriviaClue = "server_update_trivia_clue",
     SelectClue = "server_select_clue",
     UpdateSpotlightResponderID = "server_update_spotlight_responder_id",
     StartTimeout = "server_start_timeout",
     StopTimeout = "server_stop_timeout"
 }
 
+export interface SessionUpdate {
+    state: SessionState,
+    spotlightResponderID: SocketID,
+    players: SessionPlayers
+}
+
+// signatures are keyed by the public ID of the player who drew them
+export type SignatureVersions = Record<string, number>;
+export type Signatures = Record<string, { version: number, imageBase64: string }>;
+
+export enum ActionResult {
+    Accepted,
+    Rejected,
+    NotInSession
+}
+
 export enum ClientSocket {
     AttemptReconnect = "client_attempt_reconnect",
     SubmitFeedback = "client_submit_feedback",
-    SyncClock = "client_sync_clock"
+    SyncClock = "client_sync_clock",
+    Action = "client_action"
 }
 
 export type ClientSocketCallback = {
     [ClientSocket.AttemptReconnect]: (result: AttemptReconnectResult) => any;
     [ClientSocket.SyncClock]: (serverTimeMs: number) => any;
+    [ClientSocket.Action]: (result: ActionResult) => any;
 }
 
 export enum HostSocket {
@@ -72,6 +93,7 @@ export enum HostServerSocket {
     ShowAnnouncement = "host_server_show_announcement",
     HideAnnouncement = "host_server_hide_announcement",
     UpdateNumSubmittedResponders = "host_server_update_num_submitted_responders",
+    UpdatePlayerResponses = "host_server_update_player_responses",
     RevealClueDecision = "host_server_reveal_clue_decision"
 }
 
@@ -90,7 +112,6 @@ export enum PlayerSocket {
 
 export type PlayerSocketCallback = {
     [PlayerSocket.Connect]: (resetSessionName: boolean, resetPlayerName: boolean) => any;
-    [PlayerSocket.StartGame]: (success: boolean) => any;
 }
 
 export class ServerSocketMessage {

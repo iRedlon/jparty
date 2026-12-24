@@ -34,7 +34,7 @@ export default function HostScoreboard() {
                 }
 
                 return (
-                    <Stack key={player.clientID} className={`scoreboard-player-box ${isEvenPlayerIndex ? "even" : "odd"}`} direction={"row"}>
+                    <Stack key={player.publicID} className={`scoreboard-player-box ${isEvenPlayerIndex ? "even" : "odd"}`} direction={"row"}>
                         {/* signature */}
                         <Box className={"child-box"} marginRight={"0.5em"} height={"7em"} width={"7em"} display={"flex"} justifyContent={"center"} alignItems={"center"}>
                             <img src={player.signatureImageBase64} />

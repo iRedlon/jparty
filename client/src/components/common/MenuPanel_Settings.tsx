@@ -5,7 +5,6 @@ import {
   Divider,
   Flex,
   Heading,
-  ListItem,
   Select,
   Slider,
   SliderFilledTrack,
@@ -14,12 +13,11 @@ import {
   Stack,
   TabPanel,
   Text,
-  UnorderedList,
   useColorModeValue,
   Wrap,
   WrapItem,
 } from "@chakra-ui/react";
-import { DEFAULT_VOICE_SPEED, HostSocket, MAX_VOICE_SPEED, MIN_VOICE_SPEED, PlayerSocket, VoiceType, VolumeType } from "jparty-shared";
+import { DEFAULT_VOICE_SPEED, getModernVoice, HostSocket, isFeminineVoice, MAX_VOICE_SPEED, MIN_VOICE_SPEED, MODERN_VOICES, PlayerSocket, VoiceType, VolumeType } from "jparty-shared";
 import { useContext, useEffect, useState } from "react";
 
 import { LayoutContext } from "./Layout";
@@ -207,11 +205,11 @@ export default function MenuPanel_Settings({
     let options: { value: string; label: string }[] = [];
 
     if (!modernVoicesDisabled) {
-      options.push(
-        masculine
-          ? { value: VoiceType.ModernMasculine, label: "OpenAI Echo" }
-          : { value: VoiceType.ModernFeminine, label: "OpenAI Nova" }
-      );
+      for (const voice of MODERN_VOICES) {
+        if (voice.isFeminine !== masculine) {
+          options.push({ value: voice.type, label: `Google ${voice.name}` });
+        }
+      }
     }
 
     const classicVoiceType = masculine
@@ -234,17 +232,11 @@ export default function MenuPanel_Settings({
   const feminineVoiceOptions = getHostVoiceOptions(false);
 
   const getHostVoiceValueFromSession = () => {
-    if (
-      !modernVoicesDisabled &&
-      (voiceType === VoiceType.ModernMasculine ||
-        voiceType === VoiceType.ModernFeminine)
-    ) {
+    if (!modernVoicesDisabled && voiceType && getModernVoice(voiceType)) {
       return voiceType;
     }
 
-    const isFeminine =
-      voiceType === VoiceType.ClassicFeminine ||
-      voiceType === VoiceType.ModernFeminine;
+    const isFeminine = !!voiceType && isFeminineVoice(voiceType);
 
     const classicVoiceType = isFeminine
       ? VoiceType.ClassicFeminine
@@ -287,10 +279,7 @@ export default function MenuPanel_Settings({
   const selectHostVoice = (value: string) => {
     setHostVoiceValue(value);
 
-    if (
-      value === VoiceType.ModernMasculine ||
-      value === VoiceType.ModernFeminine
-    ) {
+    if (getModernVoice(value as VoiceType)) {
       emitUpdateVoiceType(value as VoiceType);
       return;
     }
@@ -615,7 +604,7 @@ export default function MenuPanel_Settings({
 
                 <Flex justify="center" mt={5}>
                   <Checkbox
-                    isDisabled={backgroundTheme === BackgroundTheme.Kaleidoscope}
+                    isDisabled={backgroundTheme === BackgroundTheme.Kaleidoscope || backgroundTheme === BackgroundTheme.Holiday}
                     isChecked={backgroundParticlesEnabled}
                     onChange={(e) =>
                       selectBackgroundParticlesEnabled(e.target.checked)

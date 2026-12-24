@@ -1,15 +1,15 @@
 
 import {
-    AttemptReconnectResult, ClientSocket, cloneSessionPlayers, HostSocket,
-    ReservedEvent, ServerSocket, SessionPlayers, SessionState, SocketID, TriviaRound
+    AttemptReconnectResult, ClientSocket, cloneSessionPlayers, HostServerSocket, HostSocket, Player, PlayerResponses,
+    ReservedEvent, ServerSocket, SessionPlayers, SessionState, SessionUpdate, Signatures, SignatureVersions, SocketID, TriviaClue, TriviaRound
 } from "jparty-shared";
-import { createContext, useEffect, useRef, useState } from "react";
+import { ComponentType, createContext, useEffect, useMemo, useRef, useState } from "react";
 import { isMobile } from "react-device-detect";
 
-import HostLayout from "../host/HostLayout";
-import PlayerLayout from "../player/PlayerLayout";
+import ConnectionStatusAlert from "./ConnectionStatusAlert";
 import { getClientID, joinSessionName } from "../../misc/client-utils";
 import { addMockSocketEventHandler, removeMockSocketEventHandler } from "../../misc/mock-socket";
+import { getOwnPlayerID } from "../../misc/own-player";
 import { isQAPlayer, updateQASessionName } from "../../misc/qa-dashboard";
 import { socket } from "../../misc/socket";
 import { LocalStorageKey } from "../../misc/ui-constants";
@@ -31,19 +31,55 @@ interface LayoutContextData {
 
 export const LayoutContext = createContext<LayoutContextData>({} as any);
 
+const MAX_SCREEN_LOAD_ATTEMPTS = 3;
+const SCREEN_LOAD_RETRY_DELAY_MS = 1000;
+
+async function loadScreen(isPlayer: boolean): Promise<ComponentType> {
+    for (let attempt = 1; ; attempt++) {
+        try {
+            const screen = isPlayer ? await import("../player/PlayerLayout") : await import("../host/HostLayout");
+            return screen.default;
+        }
+        catch (e) {
+            console.error(e);
+
+            if (attempt >= MAX_SCREEN_LOAD_ATTEMPTS) {
+                location.reload();
+            }
+
+            await new Promise(resolve => setTimeout(resolve, SCREEN_LOAD_RETRY_DELAY_MS));
+        }
+    }
+}
+
 export default function Layout() {
-    const [debugMode, setDebugMode] = useState(process.env.NODE_ENV === "development");
+    const [debugMode, setDebugMode] = useState(import.meta.env.DEV);
     const [isSpectator, setIsSpectator] = useState(false);
     const [isPlayer, setIsPlayer] = useState(isQAPlayer || isMobile || !!joinSessionName || localStorage[LocalStorageKey.IsPlayer]);
     const [sessionName, setSessionName] = useState("");
     const [sessionState, setSessionState] = useState(SessionState.Lobby);
     const [sessionPlayers, setSessionPlayers] = useState<SessionPlayers>({});
+    const [signatures, setSignatures] = useState<Signatures>({});
+    const [signatureCanvasPath, setSignatureCanvasPath] = useState<any[]>([]);
     const [triviaRound, setTriviaRound] = useState<TriviaRound>();
     const [categoryIndex, setCategoryIndex] = useState(-1);
     const [clueIndex, setClueIndex] = useState(-1);
     const [spotlightResponderID, setSpotlightResponderID] = useState<SocketID>("");
+    const [hostScreen, setHostScreen] = useState<{ Screen: ComponentType }>();
+    const [playerScreen, setPlayerScreen] = useState<{ Screen: ComponentType }>();
+
+    const Screen = (isPlayer ? playerScreen : hostScreen)?.Screen;
+    const isScreenReady = !!Screen;
+    const isScreenReadyRef = useRef(false);
 
     const requestedHostSessionRef = useRef(false);
+
+    const isPlayerRef = useRef(isPlayer);
+    const signaturesRef = useRef(signatures);
+    const sessionStateRef = useRef(sessionState);
+    isPlayerRef.current = isPlayer;
+    signaturesRef.current = signatures;
+    sessionStateRef.current = sessionState;
 
     useEffect(() => {
         window.addEventListener(ReservedEvent.VisibilityChange, handleVisibilityChange);
@@ -54,11 +90,12 @@ export default function Layout() {
         socket.on(ServerSocket.UpdateSpectatorStatus, handleUpdateSpectatorStatus);
         socket.on(ServerSocket.CancelGame, handleCancelGame);
         socket.on(ServerSocket.UpdateSessionName, handleUpdateSessionName);
-        socket.on(ServerSocket.UpdateSessionState, handleUpdateSessionState);
-        socket.on(ServerSocket.UpdateSessionPlayers, handleUpdateSessionPlayers);
+        socket.on(ServerSocket.UpdateSession, handleUpdateSession);
+        socket.on(ServerSocket.UpdateSignatures, handleUpdateSignatures);
+        socket.on(HostServerSocket.UpdatePlayerResponses, handleUpdatePlayerResponses);
         socket.on(ServerSocket.UpdateTriviaRound, handleUpdateTriviaRound);
+        socket.on(ServerSocket.UpdateTriviaClue, handleUpdateTriviaClue);
         socket.on(ServerSocket.SelectClue, handleSelectClue);
-        socket.on(ServerSocket.UpdateSpotlightResponderID, handleUpdateSpotlightResponderID);
 
         addMockSocketEventHandler(ServerSocket.UpdateSessionName, handleUpdateSessionName);
         addMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
@@ -76,11 +113,12 @@ export default function Layout() {
             socket.off(ServerSocket.UpdateSpectatorStatus, handleUpdateSpectatorStatus);
             socket.off(ServerSocket.CancelGame, handleCancelGame);
             socket.off(ServerSocket.UpdateSessionName, handleUpdateSessionName);
-            socket.off(ServerSocket.UpdateSessionState, handleUpdateSessionState);
-            socket.off(ServerSocket.UpdateSessionPlayers, handleUpdateSessionPlayers);
+            socket.off(ServerSocket.UpdateSession, handleUpdateSession);
+            socket.off(ServerSocket.UpdateSignatures, handleUpdateSignatures);
+            socket.off(HostServerSocket.UpdatePlayerResponses, handleUpdatePlayerResponses);
             socket.off(ServerSocket.UpdateTriviaRound, handleUpdateTriviaRound);
+            socket.off(ServerSocket.UpdateTriviaClue, handleUpdateTriviaClue);
             socket.off(ServerSocket.SelectClue, handleSelectClue);
-            socket.off(ServerSocket.UpdateSpotlightResponderID, handleUpdateSpotlightResponderID);
 
             removeMockSocketEventHandler(ServerSocket.UpdateSessionName, handleUpdateSessionName);
             removeMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
@@ -92,26 +130,61 @@ export default function Layout() {
     }, []);
 
     // clients disconnect all the time. it happens *UNRELIABLY* when changing tabs, apps, turning your phone on and off, etc.
-    // our approach to client reconnection is simply this: it doesn't hurt to get updated state from the server, so request such updates often; just in case we need them
-    // "often" meaning: anytime we hear a state update from the server, or anytime the user's tab visibility has changed for any reason
+    // as long as we're connected, the server will tell us about everything that changes. so the only time we could be missing something is right after
+    // we've connected, or when the user comes back to this tab. those are the only times that we ask to be caught up
 
     useEffect(() => {
-        handleConnect();
-    }, [sessionState]);
+        if (isScreenReady) {
+            return;
+        }
+
+        const isPlayerScreen = !!isPlayer;
+        loadScreen(isPlayerScreen).then(Screen => (isPlayerScreen ? setPlayerScreen : setHostScreen)({ Screen: Screen }));
+    }, [isPlayer]);
+
+    // the server sends us everything as soon as we introduce ourselves. so don't do that until our screen is here, and listening for it
+    useEffect(() => {
+        isScreenReadyRef.current = isScreenReady;
+
+        // it's possible that we connected before we were ready for it
+        if (isScreenReady && socket.connected) {
+            handleConnect();
+        }
+    }, [isScreenReady]);
+
+    useEffect(() => {
+        if (isPlayer) {
+            localStorage.setItem(LocalStorageKey.IsPlayer, "true");
+        }
+    }, [isPlayer]);
 
     const handleVisibilityChange = () => {
-        if (document.visibilityState === "visible") {
+        if (document.visibilityState !== "visible") {
+            return;
+        }
+
+        if (socket.connected) {
             handleConnect();
+        }
+        else {
+            // don't wait around for the next automatic reconnection attempt
+            socket.connect();
         }
     }
 
     const handleConnect = () => {
-        if (isPlayer) {
-            localStorage.setItem(LocalStorageKey.IsPlayer, "true");
+        if (!isScreenReadyRef.current) {
+            return;
         }
 
         if (localStorage[LocalStorageKey.SessionName]) {
-            socket.emit(ClientSocket.AttemptReconnect, localStorage[LocalStorageKey.SessionName], getClientID(), (result: AttemptReconnectResult) => {
+            // let the server know which signatures we have, so it doesn't need to send them again
+            const signatureVersions: SignatureVersions = {};
+            for (const publicID in signaturesRef.current) {
+                signatureVersions[publicID] = signaturesRef.current[publicID].version;
+            }
+
+            socket.emit(ClientSocket.AttemptReconnect, localStorage[LocalStorageKey.SessionName], getClientID(), signatureVersions, (result: AttemptReconnectResult) => {
                 switch (result) {
                     case AttemptReconnectResult.StaleSession:
                     case AttemptReconnectResult.InvalidClientID:
@@ -122,7 +195,7 @@ export default function Layout() {
                 }
             });
         }
-        else if (!isPlayer && !requestedHostSessionRef.current) {
+        else if (!isPlayerRef.current && !requestedHostSessionRef.current) {
             requestedHostSessionRef.current = true;
             socket.emit(HostSocket.Connect, getClientID());
         }
@@ -143,7 +216,7 @@ export default function Layout() {
     }
 
     const handleCancelGame = (serverCrashed?: boolean) => {
-        if (serverCrashed && (sessionState > SessionState.Lobby)) {
+        if (serverCrashed && (sessionStateRef.current > SessionState.Lobby)) {
             alert("The jparty! server just crashed. Your game progress is lost. We apologize!");
         }
 
@@ -156,6 +229,30 @@ export default function Layout() {
         updateQASessionName(sessionName);
     }
 
+    const handleUpdateSession = (sessionUpdate: SessionUpdate) => {
+        handleUpdateSpotlightResponderID(sessionUpdate.spotlightResponderID);
+        handleUpdateSessionState(sessionUpdate.state);
+        handleUpdateSessionPlayers(sessionUpdate.players);
+    }
+
+    const handleUpdateSignatures = (updatedSignatures: Signatures, canvasPath?: any[]) => {
+        setSignatures(signatures => ({ ...signatures, ...updatedSignatures }));
+
+        if (canvasPath) {
+            setSignatureCanvasPath(canvasPath);
+        }
+    }
+
+    const handleUpdatePlayerResponses = (playerID: SocketID, responses: PlayerResponses) => {
+        setSessionPlayers(sessionPlayers => {
+            if (!sessionPlayers[playerID]) {
+                return sessionPlayers;
+            }
+
+            return { ...sessionPlayers, [playerID]: { ...sessionPlayers[playerID], responses: responses } as Player };
+        });
+    }
+
     const handleUpdateSessionState = (sessionState: SessionState) => {
         setSessionState(sessionState);
     }
@@ -165,7 +262,7 @@ export default function Layout() {
             setIsPlayer(true);
         }
 
-        setSessionPlayers(cloneSessionPlayers(sessionPlayers));
+        setSessionPlayers(sessionPlayers);
     }
 
     const handleUpdateTriviaRound = (triviaRound: TriviaRound) => {
@@ -177,6 +274,26 @@ export default function Layout() {
         }
     }
 
+    const handleUpdateTriviaClue = (categoryIndex: number, clueIndex: number, triviaClue: TriviaClue) => {
+        setTriviaRound(triviaRound => {
+            if (!triviaRound?.categories[categoryIndex]?.clues[clueIndex]) {
+                return triviaRound;
+            }
+
+            // screens that are on their way out are still using the old round, so leave it alone and update a copy
+            const categories = triviaRound.categories.map(category => ({ ...category, clues: [...category.clues] }));
+            const newTriviaRound = TriviaRound.clone({ ...triviaRound, categories: categories } as TriviaRound);
+
+            newTriviaRound.categories[categoryIndex].clues[clueIndex] = TriviaClue.clone(triviaClue);
+
+            if (triviaClue.completed) {
+                newTriviaRound.setClueCompleted(categoryIndex, clueIndex);
+            }
+
+            return newTriviaRound;
+        });
+    }
+
     const handleSelectClue = (categoryIndex: number, clueIndex: number) => {
         setCategoryIndex(categoryIndex);
         setClueIndex(clueIndex);
@@ -186,23 +303,39 @@ export default function Layout() {
         setSpotlightResponderID(responderID);
     }
 
-    let context: LayoutContextData = {
+    const signedSessionPlayers = useMemo(() => {
+        const signedSessionPlayers = cloneSessionPlayers(sessionPlayers);
+
+        for (const player of Object.values(signedSessionPlayers)) {
+            player.signatureImageBase64 = signatures[player.publicID]?.imageBase64 || player.signatureImageBase64;
+        }
+
+        const ownPlayer = signedSessionPlayers[getOwnPlayerID(signedSessionPlayers) || ""];
+        if (ownPlayer) {
+            ownPlayer.signatureCanvasPath = signatureCanvasPath;
+        }
+
+        return signedSessionPlayers;
+    }, [sessionPlayers, signatures, signatureCanvasPath]);
+
+    const context = useMemo<LayoutContextData>(() => ({
         debugMode: debugMode,
         isSpectator: isSpectator,
         isPlayer: isPlayer,
         setIsPlayer: setIsPlayer,
         sessionName: sessionName,
         sessionState: sessionState,
-        sessionPlayers: sessionPlayers,
+        sessionPlayers: signedSessionPlayers,
         triviaRound: triviaRound,
         categoryIndex: categoryIndex,
         clueIndex: clueIndex,
         spotlightResponderID: spotlightResponderID
-    };
+    }), [debugMode, isSpectator, isPlayer, sessionName, sessionState, signedSessionPlayers, triviaRound, categoryIndex, clueIndex, spotlightResponderID]);
 
     return (
         <LayoutContext.Provider value={context}>
-            {isPlayer ? <PlayerLayout /> : <HostLayout />}
+            <ConnectionStatusAlert />
+            {Screen && <Screen />}
         </LayoutContext.Provider>
     );
 }

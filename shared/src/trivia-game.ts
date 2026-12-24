@@ -229,18 +229,6 @@ export class TriviaClue {
         return false;
     }
 
-    isWagerClue() {
-        switch (this.bonus) {
-            case TriviaClueBonus.Wager:
-            case TriviaClueBonus.AllWager:
-                {
-                    return true;
-                }
-        }
-
-        return false;
-    }
-
     updateClueDecision(responder: Player) {
         if (!this.correctClientIDs) {
             this.correctClientIDs = [];

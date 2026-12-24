@@ -1,13 +1,11 @@
 
 import { Box, Flex, Heading } from "@chakra-ui/react";
-import { HostServerSocket, SessionState, TriviaRound } from "jparty-shared";
-import { useContext, useEffect, useState } from "react";
+import { SessionState, TriviaRound } from "jparty-shared";
+import { useContext } from "react";
 
 import FormattedDollarValue from "../common/FormattedDollarValue";
 import { LayoutContext } from "../common/Layout";
 import { DebugCommand, handleDebugCommand } from "../../misc/debug-command";
-import { addMockSocketEventHandler, removeMockSocketEventHandler } from "../../misc/mock-socket";
-import { socket } from "../../misc/socket";
 
 import "../../style/components/HostBoard.css";
 
@@ -40,28 +38,12 @@ function getBoardPanelFontSize(isDollarValue: boolean, content: string) {
 }
 
 interface HostBoardProps {
-    triviaRound: TriviaRound
+    triviaRound: TriviaRound,
+    readingCategoryIndex: number
 }
 
-export default function HostBoard({ triviaRound }: HostBoardProps) {
+export default function HostBoard({ triviaRound, readingCategoryIndex }: HostBoardProps) {
     const context = useContext(LayoutContext);
-    const [readingCategoryIndex, setReadingCategoryIndex] = useState(-1);
-
-    useEffect(() => {
-        socket.on(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
-
-        addMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
-
-        return () => {
-            socket.off(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
-
-            removeMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
-        }
-    }, []);
-
-    const handleUpdateReadingCategoryIndex = (readingCategoryIndex: number) => {
-        setReadingCategoryIndex(readingCategoryIndex);
-    }
 
     // const onImFeelingLucky = () => {
     //     if (!context.debugMode) {

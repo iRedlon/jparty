@@ -5,8 +5,11 @@ import OpenAI from "openai";
 
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 
-const CLUE_DECISION_TIMEOUT_DURATION_MS = 10000;
-const CLUE_DECISION_MODEL = "gpt-5.4-nano";
+// everyone is staring at the host screen while we wait on this. allow one quick retry, but never let the whole process drag on
+const CLUE_DECISION_ATTEMPT_DURATION_MS = 3500;
+const CLUE_DECISION_TOTAL_DURATION_MS = 6000;
+
+const CLUE_DECISION_MODEL = "gpt-6-luna";
 
 const CLUE_DECISION_INSTRUCTIONS = 
 `You judge a player's response to a trivia clue. You will receive the clue, its correct answer, and the player's response. Reply with exactly one of: "correct", "incorrect", "needs more detail".
@@ -18,9 +21,39 @@ const CLUE_DECISION_INSTRUCTIONS =
 
 Judge as harshly as a TV game show host would; the goal is to identify if the player genuinely knew the correct answer.`;
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const openai = process.env.OPENAI_SECRET_KEY ? new OpenAI({ apiKey: process.env.OPENAI_SECRET_KEY }) : undefined;
+
+// remove anything that doesn't make a difference to whether a response is correct: case, accents, punctuation, and a leading article
+function normalizeAnswer(answer: string) {
+    return answer
+        .normalize("NFD").replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/&/g, " and ")
+        .replace(/["'`’‘“”!?;:]/g, "")
+        // "1,000" and "u.s." but not "3.5"
+        .replace(/,(?=\d{3}\b)/g, "")
+        .replace(/\.(?!\d)/g, "")
+        // "spider-man" but not "-5"
+        .replace(/(?<=[a-z])[-/](?=[a-z])/g, " ")
+        .replace(/,/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .replace(/^(the|an|a) (?=.)/, "");
+}
+
+// this only looks for responses that are obviously correct. returning false doesn't mean that a response is incorrect
+export function isExactAnswer(answer: string, response: string) {
+    const normalizedResponse = normalizeAnswer(response);
+    if (!normalizedResponse) {
+        return false;
+    }
+
+    // anything in parentheses is optional, i.e. "(George) Washington"
+    const possibleAnswers = [answer, answer.replace(/[()]/g, ""), answer.replace(/\([^)]*\)/g, " ")];
+    return possibleAnswers.some(possibleAnswer => normalizeAnswer(possibleAnswer) === normalizedResponse);
+}
 
 // players can reverse false positives/negatives manually, so always deal with unexpected situations by returning decision: incorrect
 export async function getClueDecision(clue: TriviaClue, response: string) {
@@ -44,8 +77,8 @@ export async function getClueDecision(clue: TriviaClue, response: string) {
         }
     }
 
-    // short circuit if the response is clearly the correct answer
-    if (response.toLowerCase().trim() === clue.answer.toLowerCase().trim()) {
+    // short circuit if the response is clearly the correct answer, so that nobody has to wait for a decision
+    if (isExactAnswer(clue.answer, response)) {
         return TriviaClueDecision.Correct;
     }
 
@@ -64,7 +97,7 @@ export async function getClueDecision(clue: TriviaClue, response: string) {
             reasoning: { effort: "low" },
             instructions: CLUE_DECISION_INSTRUCTIONS,
             input: decisionRequest
-        }, { timeout: CLUE_DECISION_TIMEOUT_DURATION_MS });
+        }, { timeout: CLUE_DECISION_ATTEMPT_DURATION_MS, maxRetries: 1, signal: AbortSignal.timeout(CLUE_DECISION_TOTAL_DURATION_MS) });
 
         rawDecision = decisionResponse.output_text.toLowerCase();
     }

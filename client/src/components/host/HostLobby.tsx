@@ -31,7 +31,7 @@ function JoinedPlayerBox(player: Player) {
     }
 
     return (
-        <Stack key={player.clientID} direction={"row"} justifyContent={"center"} paddingTop={"1em"} gap={"1em"}>
+        <Stack key={player.publicID} direction={"row"} justifyContent={"center"} paddingTop={"1em"} gap={"1em"}>
             <Box className={"child-box"} height={"4em"} minHeight={"4em"} width={"4em"} minWidth={"4em"}>
                 <img src={player.signatureImageBase64} />
             </Box>
@@ -204,7 +204,7 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
                     <Heading className={"logo-text"} fontSize={"4em"}>jparty!</Heading>
                     <Heading className={"logo-text"} fontSize={"1.5em"}><i>a free couch co-op Jeopardy! game</i></Heading>
                     {<Link href={PATCH_NOTES_LINK} isExternal>
-                        <i><u>version 1.1 patch notes</u></i> <ExternalLinkIcon mx={"2px"} />
+                        <i><u>version 1.2 patch notes</u></i> <ExternalLinkIcon mx={"2px"} />
                     </Link>}
 
                     <Divider marginTop={"0.5em"} marginBottom={"0.5em"} />

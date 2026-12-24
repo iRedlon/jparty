@@ -14,7 +14,7 @@ const J_ARCHIVE_USER_AGENT = "jparty-trivia-db-updater (jparty.io)";
 const FIRST_JEOPARDY_SEASON_YEAR = 1983;
 const IMAGE_CLUE_KEYWORDS = ["seen here", "pictured here", "featured here", "shown here", "heard here"];
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const client: MongoClient | undefined = process.env.MONGO_CONNECTION_STRING ? new MongoClient(process.env.MONGO_CONNECTION_STRING) : undefined;
 
@@ -65,6 +65,14 @@ function cleanClueText(html: string) {
 
 function getNormalizedKey(text: string) {
     return formatText(text).toLowerCase().replace(/[^a-z0-9]/g, "");
+}
+
+function getCategoryNameKey(name: string) {
+    return getNormalizedKey(name) || formatText(name).replace(/\s+/g, "");
+}
+
+function getClueKey(clue: { question: string, answer: string, year: number }) {
+    return `${getNormalizedKey(clue.question)}|${getNormalizedKey(clue.answer)}|${clue.year}`;
 }
 
 // ======================
@@ -301,7 +309,7 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
 
     for (const game of scrapedGames) {
         for (const category of game.categories) {
-            const nameKey = getNormalizedKey(category.name);
+            const nameKey = getCategoryNameKey(category.name);
 
             const bucket = scrapedCategoryBuckets.get(nameKey);
             if (bucket) {
@@ -316,9 +324,19 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
     debugLog(LogCategory.TriviaDatabase, `scraped ${scrapedCategoryBuckets.size} unique category names across ${scrapedGames.length} games`, LogVerbosity.Normal);
 
     let existingCategoryIDsByName: Map<string, number[]> = new Map();
+    let existingCluesByCategoryID: Map<number, TriviaClueSchema[]> = new Map();
 
-    for (const doc of await categoryCollection.find({}, { projection: { _id: 0, id: 1, name: 1 } }).toArray()) {
-        const nameKey = getNormalizedKey(doc.name || "");
+    let existingClueKeys: Set<string> = new Set();
+
+    for (const doc of await categoryCollection.find({}, { projection: { _id: 0, id: 1, name: 1, clues: 1 } }).toArray()) {
+        const existingClues = Object.values(doc.clues || {}).flat() as TriviaClueSchema[];
+        existingCluesByCategoryID.set(doc.id, existingClues);
+
+        for (const clue of existingClues) {
+            existingClueKeys.add(getClueKey(clue));
+        }
+
+        const nameKey = getCategoryNameKey(doc.name || "");
         if (nameKey) {
             existingCategoryIDsByName.set(nameKey, [...(existingCategoryIDsByName.get(nameKey) || []), doc.id]);
         }
@@ -338,12 +356,8 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
         let existingQuestionKeys: Set<string> = new Set();
 
         for (const sameNameCategoryID of (sameNameCategoryIDs || [])) {
-            const existingSchema = await categoryCollection.findOne({ id: sameNameCategoryID }) as unknown as TriviaCategorySchema | null;
-
-            for (let difficulty = TriviaClueDifficulty.Easiest; difficulty <= TriviaClueDifficulty.Hardest; difficulty++) {
-                for (const clue of (existingSchema?.clues[difficulty as TriviaClueDifficulty] || [])) {
-                    existingQuestionKeys.add(getNormalizedKey(clue.question));
-                }
+            for (const clue of (existingCluesByCategoryID.get(sameNameCategoryID) || [])) {
+                existingQuestionKeys.add(getNormalizedKey(clue.question));
             }
         }
 
@@ -352,7 +366,7 @@ async function updateTriviaDatabase(scrapedGames: ScrapedGame[], write: boolean)
 
         for (const clue of bucket.clues) {
             const questionKey = getNormalizedKey(clue.question);
-            if (existingQuestionKeys.has(questionKey)) {
+            if (existingQuestionKeys.has(questionKey) || existingClueKeys.has(getClueKey(clue))) {
                 duplicateClueCount++;
                 continue;
             }

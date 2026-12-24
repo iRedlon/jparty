@@ -71,7 +71,7 @@
 
 .session-state-exit #responder-info-box {
     animation-name: slide-from-bottom;
-    animation-duration: 1s;
+    animation-duration: 0.75s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;

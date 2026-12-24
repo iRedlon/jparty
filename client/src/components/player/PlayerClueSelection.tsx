@@ -6,7 +6,7 @@ import { FaArrowLeft, FaArrowRight } from "react-icons/fa";
 
 import FormattedDollarValue from "../common/FormattedDollarValue";
 import { LayoutContext } from "../common/Layout";
-import { socket } from "../../misc/socket";
+import { emitAction } from "../../misc/socket";
 import { LocalStorageKey } from "../../misc/ui-constants";
 
 import "../../style/components/PlayerClueSelection.css";
@@ -14,6 +14,9 @@ import "../../style/components/PlayerClueSelection.css";
 export default function PlayerClueSelection() {
     const context = useContext(LayoutContext);
     const [categoryIndex, setCategoryIndex] = useState(-1);
+    const [selectedClueIndex, setSelectedClueIndex] = useState(-1);
+
+    const hasSelectedClue = selectedClueIndex >= 0;
 
     const updateCategoryIndex = (categoryIndex: number) => {
         setCategoryIndex(categoryIndex);
@@ -56,8 +59,14 @@ export default function PlayerClueSelection() {
     }, [context.triviaRound, categoryIndex]);
 
     const emitSelectClue = (clueIndex: number) => {
+        if (hasSelectedClue) {
+            return;
+        }
+
+        setSelectedClueIndex(clueIndex);
+
         localStorage.setItem(LocalStorageKey.CategoryIndex, `${categoryIndex}`);
-        socket.emit(PlayerSocket.SelectClue, categoryIndex, clueIndex);
+        emitAction(PlayerSocket.SelectClue, [categoryIndex, clueIndex], () => setSelectedClueIndex(-1));
     }
 
     const getNextLeftCategoryIndex = () => {
@@ -94,8 +103,8 @@ export default function PlayerClueSelection() {
 
     const nextLeftCategoryIndex = getNextLeftCategoryIndex();
     const nextRightCategoryIndex = getNextRightCategoryIndex();
-    const canGoLeft = nextLeftCategoryIndex !== undefined;
-    const canGoRight = nextRightCategoryIndex !== undefined;
+    const canGoLeft = !hasSelectedClue && nextLeftCategoryIndex !== undefined;
+    const canGoRight = !hasSelectedClue && nextRightCategoryIndex !== undefined;
 
     return (
         <Box className={"mobile-box"} padding={"1em"}>
@@ -119,7 +128,9 @@ export default function PlayerClueSelection() {
                 {context.triviaRound?.categories[categoryIndex]?.clues.map((clue: TriviaClue, index: number) => {
                     if (!clue.completed) {
                         return (
-                            <Box key={index} className={"child-box"} fontSize={"2em"} display={"flex"} justifyContent={"center"} alignItems={"center"} onClick={() => emitSelectClue(index)}>
+                            <Box key={index} className={"child-box"} fontSize={"2em"} display={"flex"} justifyContent={"center"} alignItems={"center"} onClick={() => emitSelectClue(index)}
+                                opacity={(hasSelectedClue && (index !== selectedClueIndex)) ? 0.3 : 1} transform={(index === selectedClueIndex) ? "scale(1.05)" : undefined}
+                                transition={"opacity 0.15s, transform 0.15s"}>
                                 <FormattedDollarValue value={clue.value} signOffsetY={"-3%"} />
                             </Box>
                         );

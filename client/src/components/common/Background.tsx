@@ -1,25 +1,31 @@
 
-import Particles, { initParticlesEngine } from "@tsparticles/react";
-import { loadTextShape } from "@tsparticles/shape-text";
-import { loadSlim } from "@tsparticles/slim";
-import { useEffect, useState } from "react";
+import { ComponentType, lazy, Suspense, useEffect, useLayoutEffect, useState } from "react";
+import { isMobile } from "react-device-detect";
 
 import {
     BACKGROUND_THEME_CHANGE_EVENT, BACKGROUND_THEME_COLORS, BackgroundTheme, getBackgroundParticlesEnabled, getBackgroundTheme
 } from "../../misc/background-theme";
 
+const BackgroundParticles = lazy<ComponentType<{ theme: BackgroundTheme }>>(() => import("./BackgroundParticles").catch(() => ({ default: () => null })));
+
+// how often the browser's own UI is matched to the animated background
+const BROWSER_COLOR_UPDATE_MS = 250;
+
+// matches the browser's own UI (i.e. the status bar on phones) to whatever color the page currently is
+function updateBrowserColor() {
+    const backgroundColor = getComputedStyle(document.documentElement).backgroundColor;
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", backgroundColor);
+}
+
 export default function Background() {
     const [theme, setTheme] = useState(getBackgroundTheme());
     const [particlesEnabled, setParticlesEnabled] = useState(getBackgroundParticlesEnabled());
 
-    const isKaleidoscope = theme === BackgroundTheme.Kaleidoscope;
+    // the holiday theme always has its snow, and the kaleidoscope theme never has particles
+    const isHoliday = theme === BackgroundTheme.Holiday;
+    const showParticles = isHoliday || (theme !== BackgroundTheme.Kaleidoscope && particlesEnabled);
 
     useEffect(() => {
-        initParticlesEngine(async (engine) => {
-            await loadSlim(engine);
-            await loadTextShape(engine);
-        });
-
         const handleThemeChange = () => {
             setTheme(getBackgroundTheme());
             setParticlesEnabled(getBackgroundParticlesEnabled());
@@ -30,84 +36,32 @@ export default function Background() {
         return () => window.removeEventListener(BACKGROUND_THEME_CHANGE_EVENT, handleThemeChange);
     }, []);
 
-    useEffect(() => {
+    useLayoutEffect(() => {
         const root = document.documentElement;
 
         if (theme === BackgroundTheme.Kaleidoscope) {
             root.style.backgroundColor = "";
             root.classList.add("kaleidoscope-canvas");
-        } else {
-            root.classList.remove("kaleidoscope-canvas");
-            root.style.backgroundColor = BACKGROUND_THEME_COLORS[theme].backgroundColor;
+            updateBrowserColor();
+
+            if (!isMobile) {
+                return;
+            }
+
+            const interval = setInterval(updateBrowserColor, BROWSER_COLOR_UPDATE_MS);
+            return () => clearInterval(interval);
         }
+
+        root.classList.remove("kaleidoscope-canvas");
+        root.style.backgroundColor = BACKGROUND_THEME_COLORS[theme].backgroundColor;
+        updateBrowserColor();
     }, [theme]);
 
-    const themeColors = BACKGROUND_THEME_COLORS[theme];
-
     return (
-        <div className={isKaleidoscope ? "kaleidoscope-background" : "solid-background"}
-            style={isKaleidoscope ? undefined : { backgroundColor: themeColors.backgroundColor }}>
-
-            {!isKaleidoscope && particlesEnabled && <Particles
-                key={theme}
-                id={"tsparticles"}
-                options={{
-                    fpsLimit: 120,
-                    background: {
-                        color: {
-                            value: themeColors.backgroundColor,
-                        },
-                    },
-                    particles: {
-                        number: {
-                            value: 16,
-                            density: {
-                                enable: true,
-                                width: 1920,
-                                height: 1080
-                            }
-                        },
-                        color: {
-                            value: themeColors.accentColor,
-                        },
-                        shape: {
-                            type: "square",
-                        },
-                        move: {
-                            direction: "none",
-                            enable: true,
-                            outModes: {
-                                default: "out",
-                            },
-                            speed: 2,
-                            straight: false
-                        },
-                        size: {
-                            value: {
-                                min: 150,
-                                max: 200,
-                            },
-                            animation: {
-                                startValue: "random",
-                                enable: true,
-                                speed: 20
-                            }
-                        },
-                        opacity: {
-                            value: {
-                                min: 0.3,
-                                max: 0.5,
-                            },
-                            animation: {
-                                startValue: "random",
-                                enable: true,
-                                speed: 0.2
-                            }
-                        }
-                    },
-                    detectRetina: true
-                }}
-            />}
+        <div className={isHoliday ? "background holiday-background" : "background"}>
+            {showParticles && <Suspense fallback={null}>
+                <BackgroundParticles theme={theme} />
+            </Suspense>}
         </div>
     )
 };

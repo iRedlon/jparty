@@ -6,7 +6,6 @@ import {
   Heading,
   HStack,
   Link,
-  Select,
   Stack,
   TabPanel,
   Text,
@@ -17,15 +16,12 @@ import {
   ClientSocket,
   Feedback,
   FeedbackType,
-  getEnumKeys,
-  TriviaCategory,
 } from "jparty-shared";
 import { useContext, useState } from "react";
 
 import { LayoutContext } from "./Layout";
 import { socket } from "../../misc/socket";
 import {
-  FEEDBACK_TYPE_DISPLAY_NAMES,
   KNOWN_ISSUES_LINK,
 } from "../../misc/ui-constants";
 
