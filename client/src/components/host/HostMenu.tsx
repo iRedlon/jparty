@@ -4,7 +4,6 @@ import {
   ModalBody,
   ModalCloseButton,
   ModalContent,
-  ModalOverlay,
   Tabs,
   TabList,
   TabPanels,
@@ -15,6 +14,7 @@ import { DEFAULT_MODERN_VOICE_TYPE, DEFAULT_VOICE_SPEED, HostServerSocket, Sessi
 import { useContext, useEffect, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
+import MenuOverlay from "../common/MenuOverlay";
 import MenuPanel_Credits from "../common/MenuPanel_Credits";
 import MenuPanel_Debug from "../common/MenuPanel_Debug";
 import MenuPanel_Feedback from "../common/MenuPanel_Feedback";
@@ -95,7 +95,7 @@ export default function HostMenu() {
       </Button>
 
       <Modal motionPreset={"none"} isOpen={isOpen} onClose={onClose}>
-        <ModalOverlay />
+        <MenuOverlay />
         <ModalContent
           height={"80vh"}
           minWidth={"60vw"}

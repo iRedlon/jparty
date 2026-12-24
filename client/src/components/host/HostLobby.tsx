@@ -64,11 +64,11 @@ function LeaderboardPlayerBox(leaderboardType: LeaderboardType, leaderboardPlaye
     );
 }
 
-function UnderlinedHeading({ text, fontSize }: { text: string, fontSize: string }) {
+function UnderlinedHeading({ text, fontSize, ruleWidth }: { text: string, fontSize: string, ruleWidth: string }) {
     return (
         <Box width={"fit-content"} marginLeft={"auto"} marginRight={"auto"}>
             <Heading className={"logo-text"} fontSize={fontSize} paddingLeft={"0.25em"} paddingRight={"0.25em"}>{text}</Heading>
-            <Divider borderColor={"black"} borderBottomWidth={"3px"} opacity={1} marginTop={"0.1em"} marginBottom={"0.1em"} />
+            <Divider borderColor={"black"} borderBottomWidth={ruleWidth} opacity={1} marginTop={"0.1em"} marginBottom={"0.1em"} />
         </Box>
     );
 }
@@ -228,7 +228,7 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
         <Stack direction={"row"}>
             <Box ref={joinedPlayersBoxRef} id={"joined-players-box"} className={"box side-box"}>
                 <Box>
-                    <UnderlinedHeading text={"session name"} fontSize={"1.5em"} />
+                    <UnderlinedHeading text={"session name"} fontSize={"1.5em"} ruleWidth={"3px"} />
                     <Heading className={"logo-text"} fontSize={"3em"}><i>{context.sessionName}</i></Heading>
                 </Box>
 
@@ -312,7 +312,7 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
                                 <Stack direction={"row"} justifyContent={"center"} alignItems={"center"} gap={"0.75em"} width={"100%"} paddingLeft={"1em"} paddingRight={"1em"}>
                                     {gamePreviewCategoryNames.map((roundCategoryNames, roundIndex) => (
                                         <Box key={`game-preview-round-${roundIndex}`} flex={"1 1 0"} minWidth={0} lineHeight={1.35}>
-                                            <UnderlinedHeading text={`round ${roundIndex + 1} preview`} fontSize={"1.25em"} />
+                                            <UnderlinedHeading text={`round ${roundIndex + 1} preview`} fontSize={"1.05em"} ruleWidth={"2px"} />
 
                                             <UnorderedList listStyleType={"none"} margin={0}>
                                                 {roundCategoryNames.slice(0, NUM_PREVIEW_CATEGORIES_PER_ROUND).map((categoryName, index) => (
