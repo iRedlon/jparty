@@ -5,6 +5,7 @@ import {
   Divider,
   Flex,
   Heading,
+  Input,
   Select,
   Slider,
   SliderFilledTrack,
@@ -17,7 +18,7 @@ import {
   Wrap,
   WrapItem,
 } from "@chakra-ui/react";
-import { DEFAULT_VOICE_SPEED, getModernVoice, HostSocket, isFeminineVoice, MAX_VOICE_SPEED, MIN_VOICE_SPEED, MODERN_VOICES, PlayerSocket, VoiceType, VolumeType } from "jparty-shared";
+import { DEFAULT_VOICE_SPEED, getModernVoice, HostSocket, isFeminineVoice, MAX_VOICE_SPEED, MIN_VOICE_SPEED, MODERN_VOICES, PlayerSocket, SessionState, VoiceType, VolumeType } from "jparty-shared";
 import { useContext, useEffect, useState } from "react";
 
 import { LayoutContext } from "./Layout";
@@ -38,6 +39,7 @@ import {
   updateBackgroundParticlesEnabled,
   updateBackgroundTheme,
 } from "../../misc/background-theme";
+import { getClientID } from "../../misc/client-utils";
 import { leaveQASession } from "../../misc/qa-dashboard";
 import { socket } from "../../misc/socket";
 import { LocalStorageKey } from "../../misc/ui-constants";
@@ -87,17 +89,20 @@ interface MenuPanel_SettingsProps {
   voiceType?: VoiceType;
   voiceSpeed?: number;
   modernVoicesDisabled?: boolean;
+  onCloseMenu?: () => void;
 }
 
 export default function MenuPanel_Settings({
   voiceType,
   voiceSpeed,
   modernVoicesDisabled,
+  onCloseMenu,
 }: MenuPanel_SettingsProps) {
   const context = useContext(LayoutContext);
 
   const [isConfirmingLeaveSession, setIsConfirmingLeaveSession] =
     useState(false);
+  const [spectateSessionName, setSpectateSessionName] = useState("");
 
   const [masterVolume, setMasterVolume] = useState(
     getVolume(VolumeType.Master) * VOLUME_STATE_MULTIPLIER
@@ -189,6 +194,23 @@ export default function MenuPanel_Settings({
 
     updateVolume(volumeType, volume / VOLUME_STATE_MULTIPLIER);
   };
+
+  const emitAttemptSpectate = () => {
+    socket.emit(HostSocket.AttemptSpectate, spectateSessionName, getClientID());
+    setSpectateSessionName("");
+    onCloseMenu?.();
+  };
+
+  const switchToPlayer = () => {
+    context.setIsPlayer(true);
+    localStorage.setItem(LocalStorageKey.IsPlayer, "true");
+    emitLeaveSession(false);
+  };
+
+  const canSwitchSession =
+    !context.isPlayer &&
+    !!context.sessionName &&
+    context.sessionState === SessionState.Lobby;
 
   const emitUpdateVoiceType = (voiceType: VoiceType) => {
     socket.emit(HostSocket.UpdateVoiceType, voiceType);
@@ -359,6 +381,60 @@ export default function MenuPanel_Settings({
               )}
             </Box>
 
+            {/* Switch to player, or spectate */}
+            {canSwitchSession && (
+              <Box
+                bg={cardBg}
+                borderWidth="1px"
+                borderColor={borderColor}
+                borderRadius="2xl"
+                boxShadow="md"
+              >
+                <Box px={{ base: 4, md: 5 }} py={{ base: 3, md: 4 }}>
+                  <Heading size="md">Other ways to join</Heading>
+                </Box>
+
+                <Divider />
+
+                <Box px={{ base: 4, md: 5 }} py={{ base: 4, md: 5 }}>
+                  <Stack spacing={5}>
+                    <Box>
+                      <Heading size="sm" mb={2}>
+                        Use this computer to play
+                      </Heading>
+                      <Button onClick={switchToPlayer} colorScheme="blue">
+                        Switch to player
+                      </Button>
+                    </Box>
+
+                    <Box>
+                      <Heading size="sm" mb={2}>
+                        Spectate an existing session
+                      </Heading>
+                      <Stack direction="row" justify="center">
+                        <Input
+                          id="spectate-session-name"
+                          placeholder="Session name"
+                          value={spectateSessionName}
+                          onChange={(e) =>
+                            setSpectateSessionName(e.target.value)
+                          }
+                          width="10em"
+                        />
+                        <Button
+                          onClick={emitAttemptSpectate}
+                          isDisabled={!spectateSessionName}
+                          colorScheme="blue"
+                        >
+                          Spectate
+                        </Button>
+                      </Stack>
+                    </Box>
+                  </Stack>
+                </Box>
+              </Box>
+            )}
+
             {/* UI scale */}
             <Box
               bg={cardBg}
@@ -506,7 +582,7 @@ export default function MenuPanel_Settings({
                       {modernVoicesDisabled && (
                         <Text mt={2} fontSize="sm" color={muted}>
                           <i>
-                            OpenAI voices are currently disabled due to API
+                            Modern voices are currently disabled due to API
                             limits. Use Google Chrome for the best voice
                             experience
                           </i>

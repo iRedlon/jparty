@@ -65,6 +65,7 @@ export default function HostMenu() {
       voiceType={voiceType}
       voiceSpeed={voiceSpeed}
       modernVoicesDisabled={modernVoicesDisabled}
+      onCloseMenu={onClose}
     />,
     // <TabPanel key={"game-settings-tab-panel"}>
     //   <GameSettings onCloseHostMenu={onClose} />

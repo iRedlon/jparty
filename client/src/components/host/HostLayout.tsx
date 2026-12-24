@@ -51,7 +51,7 @@ export default function HostLayout() {
     const [gameSettingsPreset, setGameSettingsPreset] = useState(TriviaGameSettingsPreset.Normal);
     const [minClueYear, setMinClueYear] = useState(NORMAL_GAME_SETTINGS.minClueYear);
     const [maxClueYear, setMaxClueYear] = useState(NORMAL_GAME_SETTINGS.maxClueYear);
-    const [gamePreviewCategoryNames, setGamePreviewCategoryNames] = useState<string[] | undefined>();
+    const [gamePreviewCategoryNames, setGamePreviewCategoryNames] = useState<string[][] | undefined>();
     // this lives here instead of in HostBoard so that we can't miss an update while the board is still transitioning onto the screen
     const [readingCategoryIndex, setReadingCategoryIndex] = useState(-1);
     const [responseWindowOpenTimeMs, setResponseWindowOpenTimeMs] = useState<number | undefined>();
@@ -231,7 +231,7 @@ export default function HostLayout() {
         setMaxClueYear(maxClueYear);
     }
 
-    const handleUpdateGamePreview = (categoryNames: string[] | null) => {
+    const handleUpdateGamePreview = (categoryNames: string[][] | null) => {
         setGamePreviewCategoryNames(categoryNames ?? undefined);
     }
 

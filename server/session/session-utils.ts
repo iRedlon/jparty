@@ -708,16 +708,18 @@ export function emitClueYearRangeUpdate(sessionName: string, socket?: Socket) {
     }
 }
 
+const NUM_GAME_PREVIEW_ROUNDS = 2;
+
 export function emitGamePreviewUpdate(sessionName: string, socket?: Socket) {
     let session = getSession(sessionName);
     if (!session) {
         return;
     }
 
-    let categoryNames = undefined;
+    let categoryNames: string[][] | undefined = undefined;
 
     if (session.triviaGame) {
-        categoryNames = session.triviaGame.rounds[0].categories.map(category => category.name);
+        categoryNames = session.triviaGame.rounds.slice(0, NUM_GAME_PREVIEW_ROUNDS).map(round => round.categories.map(category => category.name));
     }
     else if (session.gamePreviewFailed) {
         categoryNames = [];

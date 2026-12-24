@@ -34,7 +34,7 @@ function handleConnect(socket: Socket, clientID: string) {
     return generateGamePreview(socket, sessionName);
 }
 
-// pre-generate the entire trivia game while we're still in the lobby so the hosts can preview (and re-roll) the round 1 categories
+// pre-generate the entire trivia game while we're still in the lobby so the hosts can preview (and re-roll) some of its categories
 async function generateGamePreview(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.Lobby)) {
