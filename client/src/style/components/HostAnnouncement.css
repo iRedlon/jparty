@@ -27,7 +27,7 @@
 
 .session-state-exit .announcement-box {
     animation-name: slide-from-right;
-    animation-duration: 1s;
+    animation-duration: 0.75s;
     animation-timing-function: ease-in-out;
     animation-fill-mode: both;
     animation-direction: reverse;

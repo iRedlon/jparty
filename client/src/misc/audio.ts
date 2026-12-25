@@ -1,5 +1,5 @@
 
-import { AudioType, DEFAULT_VOICE_SPEED, HostSocket, VoiceType, VolumeType } from "jparty-shared";
+import { AudioType, DEFAULT_VOICE_SPEED, getVoiceDurationMs, HostSocket, isFeminineVoice, VoiceType, VolumeType } from "jparty-shared";
 
 import { socket } from "./socket";
 import { LocalStorageKey } from "./ui-constants";
@@ -17,18 +17,13 @@ import BuzzMP3 from "../assets/buzz.mp3";
 import ClueResponseSubmittedMP3 from "../assets/clue-response-submitted.mp3";
 import WagerResponseSubmittedMP3 from "../assets/wager-response-submitted.mp3";
 import CorrectDecisionMP3 from "../assets/correct-decision.mp3";
-import IncorrectDecisionMP3 from "../assets/incorrect-decision.mp3";
 import ClueSelectedMP3 from "../assets/clue-selected.mp3";
 import FoundWagerBonusMP3 from "../assets/found-wager-bonus.mp3";
 import AllWagerCategoryRevealedMP3 from "../assets/all-wager-category-revealed.mp3";
 
-const musicAudios: { [key in AudioType]?: HTMLAudioElement } = {
-    [AudioType.LobbyMusic]: new Audio(LobbyMusicMP3),
-    [AudioType.GameMusic]: new Audio(GameMusic1MP3),
-    [AudioType.GameMusic2]: new Audio(GameMusic2MP3),
-    [AudioType.GameMusic3]: new Audio(GameMusic3MP3),
-    [AudioType.ThinkingMusic]: new Audio(ThinkingMusicMP3)
-};
+// these are empty until initializeAudio is called. creating an audio element starts downloading it, and only hosts ever play any of this
+const musicAudios: { [key in AudioType]?: HTMLAudioElement } = {};
+const soundEffectAudios: { [key in AudioType]?: HTMLAudioElement } = {};
 
 const GAME_MUSIC_ROTATION = [AudioType.GameMusic, AudioType.GameMusic2, AudioType.GameMusic3];
 let currentGameMusicAudioType = GAME_MUSIC_ROTATION[0];
@@ -105,35 +100,73 @@ function recomputeMusicPlaying() {
     }, MUSIC_SILENCE_GRACE_MS);
 }
 
-for (const audio of Object.values(musicAudios)) {
-    if (!audio) {
-        continue;
+let isAudioInitialized = false;
+
+// needs to be called before any audio can be played
+export function initializeAudio() {
+    if (isAudioInitialized) {
+        return;
     }
 
-    audio.addEventListener("playing", recomputeMusicPlaying);
-    audio.addEventListener("pause", recomputeMusicPlaying);
-    audio.addEventListener("ended", recomputeMusicPlaying);
-}
+    isAudioInitialized = true;
 
-musicAudios[AudioType.ThinkingMusic]?.addEventListener("ended", () => {
-    if (pendingMusicAudioType !== undefined) {
-        const nextAudioType = pendingMusicAudioType;
-        pendingMusicAudioType = undefined;
-        playAudio(nextAudioType);
+    Object.assign(musicAudios, {
+        [AudioType.LobbyMusic]: new Audio(LobbyMusicMP3),
+        [AudioType.GameMusic]: new Audio(GameMusic1MP3),
+        [AudioType.GameMusic2]: new Audio(GameMusic2MP3),
+        [AudioType.GameMusic3]: new Audio(GameMusic3MP3),
+        [AudioType.ThinkingMusic]: new Audio(ThinkingMusicMP3)
+    });
+
+    Object.assign(soundEffectAudios, {
+        [AudioType.BuzzWindowTimeout]: new Audio(BuzzWindowTimeoutMP3),
+        [AudioType.Applause]: new Audio(ApplauseMP3),
+        [AudioType.LongApplause]: new Audio(LongApplauseMP3),
+        [AudioType.Buzz]: new Audio(BuzzMP3),
+        [AudioType.ClueResponseSubmitted]: new Audio(ClueResponseSubmittedMP3),
+        [AudioType.WagerResponseSubmitted]: new Audio(WagerResponseSubmittedMP3),
+        [AudioType.CorrectDecision]: new Audio(CorrectDecisionMP3),
+        //[AudioType.IncorrectDecision]: new Audio(IncorrectDecisionMP3),
+        [AudioType.ClueSelected]: new Audio(ClueSelectedMP3),
+        [AudioType.FoundWagerBonus]: new Audio(FoundWagerBonusMP3),
+        [AudioType.AllWagerCategoryRevealed]: new Audio(AllWagerCategoryRevealedMP3)
+    });
+
+    for (const audio of Object.values(musicAudios)) {
+        if (!audio) {
+            continue;
+        }
+
+        audio.addEventListener("playing", recomputeMusicPlaying);
+        audio.addEventListener("pause", recomputeMusicPlaying);
+        audio.addEventListener("ended", recomputeMusicPlaying);
     }
-});
 
-GAME_MUSIC_ROTATION.forEach((audioType, rotationIndex) => {
-    musicAudios[audioType]?.addEventListener("ended", () => {
-        const nextAudioType = GAME_MUSIC_ROTATION[(rotationIndex + 1) % GAME_MUSIC_ROTATION.length];
-
-        currentGameMusicAudioType = nextAudioType;
-
-        if (currentMusicAudioType === audioType) {
+    musicAudios[AudioType.ThinkingMusic]?.addEventListener("ended", () => {
+        if (pendingMusicAudioType !== undefined) {
+            const nextAudioType = pendingMusicAudioType;
+            pendingMusicAudioType = undefined;
             playAudio(nextAudioType);
         }
     });
-});
+
+    GAME_MUSIC_ROTATION.forEach((audioType, rotationIndex) => {
+        musicAudios[audioType]?.addEventListener("ended", () => {
+            const nextAudioType = GAME_MUSIC_ROTATION[(rotationIndex + 1) % GAME_MUSIC_ROTATION.length];
+
+            currentGameMusicAudioType = nextAudioType;
+
+            if (currentMusicAudioType === audioType) {
+                playAudio(nextAudioType);
+            }
+        });
+    });
+
+    // make sure all of our audios default to this client's current volume settings
+    updateVolume(VolumeType.Master, getVolume(VolumeType.Master));
+    updateVolume(VolumeType.Music, getVolume(VolumeType.Music));
+    updateVolume(VolumeType.SoundEffects, getVolume(VolumeType.SoundEffects));
+}
 
 export function isAudioMuted() {
     return !musicPlaying;
@@ -148,36 +181,21 @@ export function subscribeToMuteState(listener: (muted: boolean) => void) {
     };
 }
 
-// sound FX
-const soundEffectAudios: { [key in AudioType]?: HTMLAudioElement } = {
-    [AudioType.BuzzWindowTimeout]: new Audio(BuzzWindowTimeoutMP3),
-    [AudioType.Applause]: new Audio(ApplauseMP3),
-    [AudioType.LongApplause]: new Audio(LongApplauseMP3),
-    [AudioType.Buzz]: new Audio(BuzzMP3),
-    [AudioType.ClueResponseSubmitted]: new Audio(ClueResponseSubmittedMP3),
-    [AudioType.WagerResponseSubmitted]: new Audio(WagerResponseSubmittedMP3),
-    [AudioType.CorrectDecision]: new Audio(CorrectDecisionMP3),
-    //[AudioType.IncorrectDecision]: new Audio(IncorrectDecisionMP3),
-    [AudioType.ClueSelected]: new Audio(ClueSelectedMP3),
-    [AudioType.FoundWagerBonus]: new Audio(FoundWagerBonusMP3),
-    [AudioType.AllWagerCategoryRevealed]: new Audio(AllWagerCategoryRevealedMP3),
-};
-
 const NEUTRAL_VOLUME = 0.5;
 const DEFAULT_VOLUME = NEUTRAL_VOLUME;
 
 const baseVolumes: { [key in VolumeType]?: number } = {
-    [VolumeType.Music]: 0.5,
+    [VolumeType.Music]: 0.2125,
     [VolumeType.SoundEffects]: 0.75,
     [VolumeType.Voice]: 0.75
 };
 
 // override per-track if a particular mp3 is unusually loud or quiet
 const baseVolumeOverrides: { [key in AudioType]?: number } = {
-    [AudioType.GameMusic]: 0.05625,
-    [AudioType.GameMusic2]: 0.05625,
-    [AudioType.GameMusic3]: 0.05625,
-    [AudioType.ThinkingMusic]: 0.25,
+    [AudioType.GameMusic]: 0.02390625,
+    [AudioType.GameMusic2]: 0.02390625,
+    [AudioType.GameMusic3]: 0.02390625,
+    [AudioType.ThinkingMusic]: 0.10625,
     [AudioType.LongApplause]: 0.5,
     [AudioType.CorrectDecision]: 0.2,
     [AudioType.IncorrectDecision]: 0.2,
@@ -290,10 +308,10 @@ export function updateVolume(volumeType: VolumeType, volume: number) {
     applyVoiceVolume();
 }
 
-// make sure all of our audios default to this client's current volume settings
-updateVolume(VolumeType.Master, getVolume(VolumeType.Master));
-updateVolume(VolumeType.Music, getVolume(VolumeType.Music));
-updateVolume(VolumeType.SoundEffects, getVolume(VolumeType.SoundEffects));
+function isSoundEffectPlaying(audioType: AudioType) {
+    const audio = soundEffectAudios[audioType];
+    return !!audio && !audio.paused;
+}
 
 export function playAudio(audioType: AudioType) {
     if (audioType === AudioType.GameMusic) {
@@ -338,6 +356,10 @@ export function playAudio(audioType: AudioType) {
 
     const soundEffectAudio = soundEffectAudios[audioType];
     if (soundEffectAudio) {
+        if ((audioType === AudioType.Applause) && (isSoundEffectPlaying(AudioType.Applause) || isSoundEffectPlaying(AudioType.LongApplause))) {
+            return;
+        }
+
         // correct decision sound effect should take priority over any other that might be playing right now
         if (audioType === AudioType.CorrectDecision) {
             soundEffectAudios[AudioType.ClueResponseSubmitted]?.pause();
@@ -444,15 +466,14 @@ export function updateClassicVoiceOverrideURI(voiceURI: string) {
 
 // these Google voices will only be available while using Chrome. use them if we possibly can, the alternative default will be whatever
 // is built in to this client's device
-const PREFERRED_CLASSIC_VOICE_URIS: { [key in VoiceType]?: string } = {
-    [VoiceType.ClassicMasculine]: "Google UK English Male",
-    [VoiceType.ClassicFeminine]: "Google UK English Female"
-};
+const PREFERRED_MASCULINE_VOICE_URI = "Google UK English Male";
+const PREFERRED_FEMININE_VOICE_URI = "Google UK English Female";
 
 export function getAutomaticClassicVoice(voiceType: VoiceType) {
+    const isFeminine = isFeminineVoice(voiceType);
     const voiceGroups = getAvailableClassicVoices();
-    const voiceGroup = (voiceType === VoiceType.ClassicFeminine) ? voiceGroups.feminine : voiceGroups.masculine;
-    const preferredVoiceURI = PREFERRED_CLASSIC_VOICE_URIS[voiceType];
+    const voiceGroup = isFeminine ? voiceGroups.feminine : voiceGroups.masculine;
+    const preferredVoiceURI = isFeminine ? PREFERRED_FEMININE_VOICE_URI : PREFERRED_MASCULINE_VOICE_URI;
 
     return voiceGroup.find(voice => voice.voiceURI === preferredVoiceURI) || voiceGroup[0];
 }
@@ -474,11 +495,42 @@ function getSpeechSynthesisVoice(voiceType: VoiceType) {
     return getAutomaticClassicVoice(voiceType) || voices[0];
 }
 
-const SPEECH_SYNTHESIS_START_DELAY_MS = 1000;
+const SPEECH_SYNTHESIS_START_DELAY_MS = 250;
+
+// if the modern voice hasn't started talking by now, use the built-in voice instead of leaving everyone in silence
+const MODERN_VOICE_START_DEADLINE_MS = 3000;
 
 let speechSynthesisStartTimeout: NodeJS.Timeout | undefined;
+let modernVoiceDeadlineTimeout: NodeJS.Timeout | undefined;
+let utteranceRetryTimeout: NodeJS.Timeout | undefined;
+
+// this changes whenever a voice line is started or stopped, so that an old voice line can tell that it's been replaced
+let currentVoiceID = 0;
+
+// the game waits for voice lines to finish, so its timers need to begin when we actually start speaking
+function emitVoiceStarted(voiceLine: string, voiceSpeed: number) {
+    socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, getVoiceDurationMs(voiceLine) / voiceSpeed / 1000);
+}
+
+function emitVoiceFinished(voiceLine: string) {
+    socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+}
+
+// roughly how fast people read
+const SILENT_READING_BASE_MS = 1000;
+const SILENT_READING_MS_PER_CHARACTER = 65;
+
+// this voice line can't be spoken. only wait for long enough to let everyone read it themselves
+function emitVoiceUnavailable(voiceLine: string) {
+    const readingDurationMs = SILENT_READING_BASE_MS + (voiceLine.length * SILENT_READING_MS_PER_CHARACTER);
+    socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, readingDurationMs / 1000);
+}
 
 function stopVoiceInProgress() {
+    currentVoiceID++;
+    clearTimeout(modernVoiceDeadlineTimeout);
+    clearTimeout(utteranceRetryTimeout);
+
     if (speechSynthesisStartTimeout) {
         clearTimeout(speechSynthesisStartTimeout);
         speechSynthesisStartTimeout = undefined;
@@ -488,11 +540,12 @@ function stopVoiceInProgress() {
         // detach the handlers before pausing so that interrupting a stream doesn't trigger the fallback voice
         currentVoiceAudio.onended = null;
         currentVoiceAudio.onerror = null;
+        currentVoiceAudio.onplaying = null;
         currentVoiceAudio.pause();
         currentVoiceAudio = undefined;
     }
 
-    window.speechSynthesis.cancel();
+    window.speechSynthesis?.cancel();
 }
 
 const modernVoiceAudio = new Audio();
@@ -516,21 +569,31 @@ export function unlockVoiceAudio() {
     modernVoiceAudio.play().catch(() => {});
 }
 
-export function playOpenAIVoice(voiceType: VoiceType, voiceLine: string, voiceSpeed: number = DEFAULT_VOICE_SPEED) {
+export function playModernVoice(voiceType: VoiceType, voiceLine: string, voiceSpeed: number = DEFAULT_VOICE_SPEED) {
     stopVoiceInProgress();
 
     const audio = modernVoiceAudio;
+    const voiceID = currentVoiceID;
+
+    const fallBackToBuiltInVoice = () => {
+        if (voiceID !== currentVoiceID) {
+            return;
+        }
+
+        playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed, 0);
+    }
+
+    audio.onplaying = () => {
+        clearTimeout(modernVoiceDeadlineTimeout);
+        emitVoiceStarted(voiceLine, voiceSpeed);
+    }
 
     audio.onended = () => {
-        socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+        emitVoiceFinished(voiceLine);
     }
 
-    audio.onerror = () => {
-        // the API stream failed for some reason... fall back to the browser's built-in voice
-        playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed);
-    }
+    audio.onerror = fallBackToBuiltInVoice;
 
-    // stream the audio straight from the server so playback can begin before the whole file is ready
     const sessionName = localStorage[LocalStorageKey.SessionName] || "";
     audio.src = `/api/voice?sessionName=${encodeURIComponent(sessionName)}&voiceType=${voiceType}&voiceLine=${encodeURIComponent(voiceLine)}`;
     audio.defaultPlaybackRate = voiceSpeed;
@@ -541,28 +604,28 @@ export function playOpenAIVoice(voiceType: VoiceType, voiceLine: string, voiceSp
     applyVoiceVolume();
 
     // if playback was blocked for some reason: fall back to the built-in voice
-    audio.play().catch(() => playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed));
+    audio.play().catch(fallBackToBuiltInVoice);
+    modernVoiceDeadlineTimeout = setTimeout(fallBackToBuiltInVoice, MODERN_VOICE_START_DEADLINE_MS);
 }
-
-let utteranceStarted = false;
-let utteranceStartedInterval: NodeJS.Timeout;
 
 const MAX_UTTERANCE_RETRIES = 3;
 
-export function playSpeechSynthesisVoice(voiceType: VoiceType, voiceLine: string, voiceSpeed: number = DEFAULT_VOICE_SPEED) {
+const LOCAL_UTTERANCE_RETRY_DELAY_MS = 500;
+const NETWORK_UTTERANCE_RETRY_DELAY_MS = 1500;
+
+export function playSpeechSynthesisVoice(voiceType: VoiceType, voiceLine: string, voiceSpeed: number = DEFAULT_VOICE_SPEED, startDelayMs: number = SPEECH_SYNTHESIS_START_DELAY_MS) {
     stopVoiceInProgress();
-    speechSynthesisStartTimeout = setTimeout(() => playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed), SPEECH_SYNTHESIS_START_DELAY_MS);
+    speechSynthesisStartTimeout = setTimeout(() => playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed), startDelayMs);
 }
 
 function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: string, voiceSpeed: number, retryCount: number = 0) {
-    const voice = getSpeechSynthesisVoice(voiceType);
-    if (!voice) {
-        return;
-    }
+    stopVoiceInProgress();
 
-    if (retryCount >= MAX_UTTERANCE_RETRIES) {
-        clearInterval(utteranceStartedInterval);
-        socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+    const voiceID = currentVoiceID;
+    const voice = getSpeechSynthesisVoice(voiceType);
+
+    if (!voice || (retryCount >= MAX_UTTERANCE_RETRIES)) {
+        emitVoiceUnavailable(voiceLine);
         return;
     }
 
@@ -571,28 +634,43 @@ function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: strin
     utterance.volume = getEffectiveVolume(VolumeType.Voice, baseVolumes[VolumeType.Voice] ?? 1);
     utterance.voice = voice;
     utterance.rate = voiceSpeed;
+
+    let started = false;
+
     utterance.onstart = () => {
-        utteranceStarted = true;
-        clearInterval(utteranceStartedInterval);
+        if (voiceID !== currentVoiceID) {
+            return;
+        }
+
+        started = true;
+        clearTimeout(utteranceRetryTimeout);
+        emitVoiceStarted(voiceLine, voiceSpeed);
     }
     utterance.onend = () => {
         // this utterance has ended so our new duration should be... nothing cause we're done!
-        socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
+        if (voiceID === currentVoiceID) {
+            clearTimeout(utteranceRetryTimeout);
+            emitVoiceFinished(voiceLine);
+        }
     }
     utterance.onerror = (e) => {
+        if (voiceID !== currentVoiceID) {
+            return;
+        }
+
         console.log(e);
+
+        // if this failed before it even started, it's about to be retried
+        if (started) {
+            emitVoiceFinished(voiceLine);
+        }
     }
 
-    clearInterval(utteranceStartedInterval);
-    utteranceStartedInterval = setInterval(() => {
-        if (!utteranceStarted) {
-            // utterances randomly fail to start once in a while... not much I can do about an external API so just manually solving this
-            // by recursing in order to retry the failed voice line
-            playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed, retryCount + 1);
-        }
-    }, 500);
+    // utterances randomly fail to start once in a while... not much I can do about an external API so just manually solving this
+    // by recursing in order to retry the failed voice line
+    utteranceRetryTimeout = setTimeout(() => {
+        playSpeechSynthesisVoiceInternal(voiceType, voiceLine, voiceSpeed, retryCount + 1);
+    }, voice.localService ? LOCAL_UTTERANCE_RETRY_DELAY_MS : NETWORK_UTTERANCE_RETRY_DELAY_MS);
 
-    utteranceStarted = false;
-    stopVoiceInProgress();
     window.speechSynthesis.speak(utterance);
 }

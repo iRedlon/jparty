@@ -1,6 +1,7 @@
 
 import { CheatSocket } from "jparty-shared";
 
+import { socket } from "./socket";
 import { LocalStorageKey } from "./ui-constants";
 
 const qaParams = new URLSearchParams(window.location.search);
@@ -117,11 +118,11 @@ if (isQAMode) {
         }
 
         if ((data.type === "jparty-qa-cheat") && Object.values(CheatSocket).includes(data.cheat)) {
-            import("./socket").then(({ socket }) => socket.emit(data.cheat));
+            socket.emit(data.cheat);
         }
 
         if (data.type === "jparty-qa-lag") {
-            import("./socket").then(({ socket }) => applyQALag(socket, data.lagMs));
+            applyQALag(socket, data.lagMs);
         }
     });
 

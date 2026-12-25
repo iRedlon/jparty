@@ -4,19 +4,17 @@ import {
   ModalBody,
   ModalCloseButton,
   ModalContent,
-  ModalOverlay,
   Tabs,
   TabList,
   TabPanels,
   Tab,
-  TabPanel,
   useDisclosure,
 } from "@chakra-ui/react";
-import { DEFAULT_VOICE_SPEED, HostServerSocket, SessionState, VoiceType } from "jparty-shared";
+import { DEFAULT_MODERN_VOICE_TYPE, DEFAULT_VOICE_SPEED, HostServerSocket, SessionState, VoiceType } from "jparty-shared";
 import { useContext, useEffect, useState } from "react";
 
-import GameSettings from "./GameSettings";
 import { LayoutContext } from "../common/Layout";
+import MenuOverlay from "../common/MenuOverlay";
 import MenuPanel_Credits from "../common/MenuPanel_Credits";
 import MenuPanel_Debug from "../common/MenuPanel_Debug";
 import MenuPanel_Feedback from "../common/MenuPanel_Feedback";
@@ -26,7 +24,7 @@ import { Layer } from "../../misc/ui-constants";
 
 export default function HostMenu() {
   const context = useContext(LayoutContext);
-  const [voiceType, setVoiceType] = useState(VoiceType.ModernMasculine);
+  const [voiceType, setVoiceType] = useState(DEFAULT_MODERN_VOICE_TYPE);
   const [voiceSpeed, setVoiceSpeed] = useState(DEFAULT_VOICE_SPEED);
   const [modernVoicesDisabled, setModernVoicesDisabled] = useState(true);
   const { isOpen, onOpen, onClose } = useDisclosure();
@@ -67,6 +65,7 @@ export default function HostMenu() {
       voiceType={voiceType}
       voiceSpeed={voiceSpeed}
       modernVoicesDisabled={modernVoicesDisabled}
+      onCloseMenu={onClose}
     />,
     // <TabPanel key={"game-settings-tab-panel"}>
     //   <GameSettings onCloseHostMenu={onClose} />
@@ -96,7 +95,7 @@ export default function HostMenu() {
       </Button>
 
       <Modal motionPreset={"none"} isOpen={isOpen} onClose={onClose}>
-        <ModalOverlay />
+        <MenuOverlay />
         <ModalContent
           height={"80vh"}
           minWidth={"60vw"}

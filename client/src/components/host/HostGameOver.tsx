@@ -31,8 +31,8 @@ export default function HostGameOver() {
             <HostScoreboard />
 
             <Stack direction={"row"} marginTop={"1em"} justifyContent={"center"}>
-                <Button isDisabled={context.isSpectator} onClick={emitPlayAgain} colorScheme={"blue"} margin={"0.1em"}>play again</Button>
-                <Button onClick={() => emitLeaveSession(false)} colorScheme={"blue"} margin={"0.1em"}>leave session</Button>
+                <Button isDisabled={context.isSpectator} onClick={emitPlayAgain} colorScheme={"blue"} margin={"0.1em"}>back to lobby</Button>
+                <Button onClick={() => emitLeaveSession(false)} colorScheme={"blue"} margin={"0.1em"}>quit</Button>
             </Stack>
         </Box>
     );

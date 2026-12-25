@@ -4,12 +4,15 @@
         "module": "es2022",
         "moduleResolution": "bundler",
         "sourceMap": true,
+        "rootDir": ".",
         "outDir": "build",
+        "types": ["node"],
         "esModuleInterop": true,
         "forceConsistentCasingInFileNames": true,
         "strict": true,
         "strictPropertyInitialization": false,
         "skipLibCheck": true,
+        "noUncheckedSideEffectImports": false,
         "jsx": "react-jsx"
     }
 }

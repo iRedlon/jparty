@@ -36,10 +36,10 @@ npm run debug
 npm run prod
 
 -- open the client
-start-process "https://localhost:3000"
+start-process "http://localhost:3000"
 
 -- open the QA dashboard
-start-process "https://localhost:3000/qa"
+start-process "http://localhost:3000/qa"
 
 -- test a disconnected client with hot reloading (i.e. for iterating UI design)
 cd client; npm run debug

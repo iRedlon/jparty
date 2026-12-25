@@ -14,6 +14,7 @@ let mailConfig = {
     }
 };
 
+const canSendMail = !!process.env.FEEDBACK_EMAIL && !!process.env.FEEDBACK_EMAIL_PASSWORD;
 const transporter = nodemailer.createTransport(mailConfig);
 
 const MAX_FEEDBACK_MESSAGE_LENGTH = 2000;
@@ -33,6 +34,13 @@ export function handleSubmitFeedback(socket: Socket, feedback: Feedback) {
     (socket as any).lastFeedbackTimeMs = Date.now();
 
     const feedbackMessage = feedback.message.slice(0, MAX_FEEDBACK_MESSAGE_LENGTH);
+
+    // no email credentials means there's nowhere to send this. log it instead
+    if (!canSendMail) {
+        debugLog(LogCategory.Email, `feedback email isn't set up. heard feedback: ${feedbackMessage}`, LogVerbosity.Normal);
+        socket.emit(ServerSocket.Message, new ServerSocketMessage("Feedback isn't set up on this server, so your message wasn't sent.", true));
+        return;
+    }
 
     debugLog(LogCategory.Email, `heard feedback submission. attempting to send it as an email`, LogVerbosity.Normal);
     debugLog(LogCategory.Email, feedbackMessage, LogVerbosity.Verbose);

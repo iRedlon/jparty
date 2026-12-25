@@ -39,3 +39,7 @@
 .session-state-enter-active .board-column.visible {
     transition-delay: 50ms;
 }
+
+.session-state-exit .board-column {
+    transition-duration: 0.75s;
+}

@@ -4,17 +4,18 @@ import { TriviaClueDecision } from "./trivia-game-constants";
 
 // this estimate is quite generous. the client will always tell the server to cancel the timeout early once its utterance is complete anyway
 // that is to say, as long as we don't underestimate the voice duration, the timing will always be as smooth as it can possibly be
-// the base duration covers TTS stream startup latency, which happens after the server's timer has already started
-export const ESTIMATE_VOICE_DURATION_BASE_MS = 2500;
+// the client also lets us know when it starts speaking, which starts this estimate over again. so the base duration only needs to be long enough to cover
+// the time it takes to start, including falling back to another voice (see MODERN_VOICE_START_DEADLINE_MS)
+export const ESTIMATE_VOICE_DURATION_BASE_MS = 4500;
 export const ESTIMATE_VOICE_DURATION_MS_PER_CHARACTER = 120;
 
 export function getVoiceDurationMs(text: string) {
     return ESTIMATE_VOICE_DURATION_BASE_MS + (text.length * ESTIMATE_VOICE_DURATION_MS_PER_CHARACTER);
 }
 
-export const MIN_VOICE_SPEED = 0.5;
+export const DEFAULT_VOICE_SPEED = 1.07;
 export const MAX_VOICE_SPEED = 2;
-export const DEFAULT_VOICE_SPEED = 1;
+export const MIN_VOICE_SPEED = (DEFAULT_VOICE_SPEED * DEFAULT_VOICE_SPEED) / MAX_VOICE_SPEED;
 
 export function clampVoiceSpeed(voiceSpeed: number) {
     if (!Number.isFinite(voiceSpeed)) {
@@ -57,7 +58,24 @@ export enum VoiceType {
     ClassicFeminine = "classic_feminine"
 }
 
+// each name is one of Google's Chirp 3 HD voices: https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd
+export const MODERN_VOICES = [
+    { type: VoiceType.ModernMasculine, name: "Iapetus", isFeminine: false },
+    { type: VoiceType.ModernFeminine, name: "Autonoe", isFeminine: true }
+];
+
+export const DEFAULT_MODERN_VOICE_TYPE = VoiceType.ModernMasculine;
+
+export function getModernVoice(voiceType: VoiceType) {
+    return MODERN_VOICES.find(voice => voice.type === voiceType);
+}
+
+export function isFeminineVoice(voiceType: VoiceType) {
+    return (voiceType === VoiceType.ClassicFeminine) || !!getModernVoice(voiceType)?.isFeminine;
+}
+
 export enum VoiceLineType {
+    IntroduceCategories,
     ReadCategoryName,
     Announcement,
     PromptClueSelection,
@@ -66,7 +84,8 @@ export enum VoiceLineType {
     RevealClueDecision,
     ShowCorrectAnswer,
     RevealAllWagerCategory,
-    IntroduceAllWagerClue
+    IntroduceAllWagerClue,
+    ClueSelectorChanged
 }
 
 // "voice line variables" are used to inject live game data into voice lines without needing to construct voice line strings during runtime
@@ -93,11 +112,13 @@ export const WELCOME_VOICE_LINES = [
     "This is j-party! Let's get started.",
 ];
 
-export const READ_FIRST_CATEGORY_NAME_VOICE_LINES = [
-    `The categories are: "${VoiceLineVariable.ReadingCategoryName}",`,
-    `Our first category will be: "${VoiceLineVariable.ReadingCategoryName}",`,
-    `In this round, we'll have: "${VoiceLineVariable.ReadingCategoryName}",`
+export const INTRODUCE_CATEGORIES_VOICE_LINES = [
+    "The categories are:",
+    "Our first category will be:",
+    "In this round, we'll have:"
 ];
+
+export const READ_FIRST_CATEGORY_NAME_VOICE_LINE = `"${VoiceLineVariable.ReadingCategoryName}",`;
 
 // having three duplicates of the same line is my hacky way to implement voice line probability lol
 export const READ_MIDDLE_CATEGORY_NAME_VOICE_LINES = [

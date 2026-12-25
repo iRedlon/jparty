@@ -1,76 +1,116 @@
 
 import dotenv from "dotenv";
 import type { Request, Response } from "express";
-import { VoiceType } from "jparty-shared";
-import { pipeline, Readable } from "stream";
+import { getModernVoice, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, VoiceLineType, VoiceType } from "jparty-shared";
 
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { formatSpokenVoiceLine } from "../misc/text-utils.js";
+import type { Session } from "../session/session.js";
 import { getSession } from "../session/session-utils.js";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
-if (process.env.USE_OPENAI_TTS && !process.env.OPENAI_SECRET_KEY) {
-    throw new Error(formatDebugLog("USE_OPENAI_TTS is enabled without an OPENAI_SECRET_KEY"));
+const TTS_URL = "https://texttospeech.googleapis.com/v1/text:synthesize";
+const TTS_TIMEOUT_MS = 10000;
+
+export function canUseModernVoice(voiceType: VoiceType) {
+    return !!process.env.GOOGLE_TTS_API_KEY && !!getModernVoice(voiceType);
 }
 
-const TTS_MODEL = "tts-1";
+async function requestVoiceAudio(voiceType: VoiceType, voiceLine: string) {
+    const response = await fetch(TTS_URL, {
+        method: "POST",
+        signal: AbortSignal.timeout(TTS_TIMEOUT_MS),
+        headers: {
+            "x-goog-api-key": process.env.GOOGLE_TTS_API_KEY || "",
+            "Content-Type": "application/json"
+        },
+        body: JSON.stringify({
+            input: { text: voiceLine },
+            voice: { languageCode: "en-US", name: `en-US-Chirp3-HD-${getModernVoice(voiceType)?.name}` },
+            audioConfig: { audioEncoding: "MP3" }
+        })
+    });
 
-export function shouldStreamVoiceAudio(voiceType: VoiceType) {
-    if (!process.env.USE_OPENAI_TTS) {
-        return false;
+    if (!response.ok) {
+        throw new Error(formatDebugLog(`failed to fetch TTS audio: ${await response.text()}`));
     }
 
-    return (voiceType === VoiceType.ModernMasculine) || (voiceType === VoiceType.ModernFeminine);
+    const { audioContent } = await response.json() as { audioContent: string };
+    return Buffer.from(audioContent, "base64");
 }
 
-// stream TTS audio straight from OpenAI to the client so playback can begin before the whole file is generated
-export async function streamVoiceAudio(req: Request, res: Response) {
+// everyone is waiting on these the moment a response is judged, and they're the same in every game, so we only ever need to load them once per voice
+const COMMON_VOICE_LINES = Object.values(TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES).flat()
+    .filter(voiceLine => !voiceLine.includes("{")) // skip anything with a voice line variable
+    .map(voiceLine => formatSpokenVoiceLine(voiceLine, VoiceLineType.RevealClueDecision));
+
+const commonVoiceAudio = new Map<string, Promise<Buffer>>();
+
+function getCommonVoiceAudio(voiceType: VoiceType, voiceLine: string) {
+    const key = `${voiceType}:${voiceLine}`;
+
+    let audio = commonVoiceAudio.get(key);
+    if (!audio) {
+        audio = requestVoiceAudio(voiceType, voiceLine);
+        audio.catch(() => commonVoiceAudio.delete(key)); // try again next time
+        commonVoiceAudio.set(key, audio);
+    }
+
+    return audio;
+}
+
+export interface PreloadedVoiceAudio {
+    voiceType: VoiceType,
+    voiceLine: string,
+    audio: Promise<Buffer>
+}
+
+// load a voice line that's coming up, along with any common ones that this voice hasn't loaded yet
+export function preloadVoiceAudio(session: Session, voiceLine: string) {
+    const voiceType = session.voiceType;
+    const preloadedVoiceAudio: PreloadedVoiceAudio = { voiceType, voiceLine, audio: requestVoiceAudio(voiceType, voiceLine) };
+    session.preloadedVoiceAudio = preloadedVoiceAudio;
+
+    preloadedVoiceAudio.audio.catch(e => {
+        debugLog(LogCategory.Voice, `failed to preload voice line: ${e}`, LogVerbosity.Normal);
+
+        // try again when it's time to speak it
+        if (session.preloadedVoiceAudio === preloadedVoiceAudio) {
+            session.preloadedVoiceAudio = undefined;
+        }
+    });
+
+    COMMON_VOICE_LINES.forEach(commonVoiceLine => getCommonVoiceAudio(voiceType, commonVoiceLine));
+}
+
+function getVoiceAudio(session: Session, voiceType: VoiceType, voiceLine: string) {
+    if (COMMON_VOICE_LINES.includes(voiceLine)) {
+        return getCommonVoiceAudio(voiceType, voiceLine);
+    }
+
+    const preloaded = session.preloadedVoiceAudio;
+    if (preloaded && (preloaded.voiceType === voiceType) && (preloaded.voiceLine === voiceLine)) {
+        return preloaded.audio;
+    }
+
+    return requestVoiceAudio(voiceType, voiceLine);
+}
+
+export async function sendVoiceAudio(req: Request, res: Response) {
     const voiceType = req.query.voiceType as VoiceType;
     const voiceLine = (typeof req.query.voiceLine === "string") ? req.query.voiceLine : "";
     const sessionName = (typeof req.query.sessionName === "string") ? req.query.sessionName.toLowerCase() : "";
 
-    // only stream a voice line that this session is actually trying to speak right now
+    // only send a voice line that this session is actually trying to speak right now
     const session = getSession(sessionName);
-    if (!session || !voiceLine || (voiceLine !== session.currentVoiceLine) || !shouldStreamVoiceAudio(voiceType)) {
+    if (!session || !voiceLine || (voiceLine !== session.currentVoiceLine) || !canUseModernVoice(voiceType)) {
         res.sendStatus(204);
         return;
     }
 
     try {
-        const abortController = new AbortController();
-        const connectTimeout = setTimeout(() => abortController.abort(), 5000);
-
-        const response = await fetch("https://api.openai.com/v1/audio/speech", {
-            method: "POST",
-            signal: abortController.signal,
-            headers: {
-                "Authorization": `Bearer ${process.env.OPENAI_SECRET_KEY}`,
-                "Content-Type": "application/json"
-            },
-            body: JSON.stringify({
-                model: TTS_MODEL,
-                voice: (voiceType === VoiceType.ModernFeminine) ? "nova" : "echo",
-                input: voiceLine,
-                response_format: "mp3"
-            })
-        });
-
-        clearTimeout(connectTimeout);
-
-        if (!response.ok || !response.body) {
-            const errorText = response.body ? await response.text() : "no response body";
-            throw new Error(formatDebugLog(`failed to fetch TTS audio: ${errorText}`));
-        }
-
-        res.setHeader("Content-Type", "audio/mpeg");
-
-        const audioStream = Readable.fromWeb(response.body as any);
-
-        pipeline(audioStream, res, (e) => {
-            if (e) {
-                debugLog(LogCategory.Voice, `TTS audio stream ended early: ${e.message}`, LogVerbosity.Normal);
-            }
-        });
+        res.type("audio/mpeg").send(await getVoiceAudio(session, voiceType, voiceLine));
     }
     catch (e) {
         console.error(e);

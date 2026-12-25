@@ -1,12 +1,12 @@
 
-import { Box, Heading, Stack } from "@chakra-ui/react";
+import { Box, Button, Heading, Stack, Text } from "@chakra-ui/react";
 import { PlayerSocket, TriviaClue } from "jparty-shared";
 import { useContext, useEffect, useState } from "react";
 import { FaArrowLeft, FaArrowRight } from "react-icons/fa";
 
 import FormattedDollarValue from "../common/FormattedDollarValue";
 import { LayoutContext } from "../common/Layout";
-import { socket } from "../../misc/socket";
+import { emitAction } from "../../misc/socket";
 import { LocalStorageKey } from "../../misc/ui-constants";
 
 import "../../style/components/PlayerClueSelection.css";
@@ -14,6 +14,22 @@ import "../../style/components/PlayerClueSelection.css";
 export default function PlayerClueSelection() {
     const context = useContext(LayoutContext);
     const [categoryIndex, setCategoryIndex] = useState(-1);
+    const [selectedClueIndex, setSelectedClueIndex] = useState(-1);
+
+    const [pendingClueIndex, setPendingClueIndex] = useState(-1);
+
+    const hasSelectedClue = selectedClueIndex >= 0;
+
+    const hasActiveReversalVote = Object.values(context.sessionPlayers).some(player =>
+        player.clueDecisionInfo && !player.clueDecisionInfo.isReversal && (player.clueDecisionInfo.reversalVoterIDs.length > 0));
+
+    const isConfirmingClue = hasActiveReversalVote && (pendingClueIndex >= 0);
+
+    useEffect(() => {
+        if (!hasActiveReversalVote) {
+            setPendingClueIndex(-1);
+        }
+    }, [hasActiveReversalVote]);
 
     const updateCategoryIndex = (categoryIndex: number) => {
         setCategoryIndex(categoryIndex);
@@ -56,8 +72,29 @@ export default function PlayerClueSelection() {
     }, [context.triviaRound, categoryIndex]);
 
     const emitSelectClue = (clueIndex: number) => {
+        if (hasSelectedClue) {
+            return;
+        }
+
+        setPendingClueIndex(-1);
+        setSelectedClueIndex(clueIndex);
+
         localStorage.setItem(LocalStorageKey.CategoryIndex, `${categoryIndex}`);
-        socket.emit(PlayerSocket.SelectClue, categoryIndex, clueIndex);
+        emitAction(PlayerSocket.SelectClue, [categoryIndex, clueIndex], () => setSelectedClueIndex(-1));
+    }
+
+    const handleClueClick = (clueIndex: number) => {
+        if (hasSelectedClue) {
+            return;
+        }
+
+        // selecting a clue clears the recent decisions, which would cut the vote short
+        if (hasActiveReversalVote) {
+            setPendingClueIndex(clueIndex);
+        }
+        else {
+            emitSelectClue(clueIndex);
+        }
     }
 
     const getNextLeftCategoryIndex = () => {
@@ -94,8 +131,8 @@ export default function PlayerClueSelection() {
 
     const nextLeftCategoryIndex = getNextLeftCategoryIndex();
     const nextRightCategoryIndex = getNextRightCategoryIndex();
-    const canGoLeft = nextLeftCategoryIndex !== undefined;
-    const canGoRight = nextRightCategoryIndex !== undefined;
+    const canGoLeft = !hasSelectedClue && !isConfirmingClue && nextLeftCategoryIndex !== undefined;
+    const canGoRight = !hasSelectedClue && !isConfirmingClue && nextRightCategoryIndex !== undefined;
 
     return (
         <Box className={"mobile-box"} padding={"1em"}>
@@ -116,16 +153,28 @@ export default function PlayerClueSelection() {
                     </Box>
                 </Stack>
 
-                {context.triviaRound?.categories[categoryIndex]?.clues.map((clue: TriviaClue, index: number) => {
+                {!isConfirmingClue && context.triviaRound?.categories[categoryIndex]?.clues.map((clue: TriviaClue, index: number) => {
                     if (!clue.completed) {
                         return (
-                            <Box key={index} className={"child-box"} fontSize={"2em"} display={"flex"} justifyContent={"center"} alignItems={"center"} onClick={() => emitSelectClue(index)}>
+                            <Box key={index} className={"child-box"} fontSize={"2em"} display={"flex"} justifyContent={"center"} alignItems={"center"} onClick={() => handleClueClick(index)}
+                                opacity={(hasSelectedClue && (index !== selectedClueIndex)) ? 0.3 : 1} transform={(index === selectedClueIndex) ? "scale(1.05)" : undefined}
+                                transition={"opacity 0.15s, transform 0.15s"}>
                                 <FormattedDollarValue value={clue.value} signOffsetY={"-3%"} />
                             </Box>
                         );
                     }
                 })}
             </Stack>
+
+            {isConfirmingClue && (
+                <Box className={"child-box"} padding={"0.5em"} margin={"0.5em"} marginTop={"1em"}>
+                    <Text>are you sure? someone has voted to reverse a clue decision. selecting a clue will end the vote</Text>
+                    <Stack direction={"row"} justifyContent={"center"}>
+                        <Button onClick={() => emitSelectClue(pendingClueIndex)} size={"sm"} margin={"0.5em"} colorScheme={"blue"}>yes, select clue</Button>
+                        <Button onClick={() => setPendingClueIndex(-1)} size={"sm"} margin={"0.5em"}>not yet</Button>
+                    </Stack>
+                </Box>
+            )}
         </Box>
     );
 }

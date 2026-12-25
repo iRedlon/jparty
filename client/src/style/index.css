@@ -4,6 +4,10 @@ body {
     user-select: none;
 }
 
+html body {
+    background-color: transparent;
+}
+
 .box {
     background-color: white;
     box-shadow: 7px 7px black;

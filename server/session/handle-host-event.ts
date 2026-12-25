@@ -6,8 +6,7 @@ import {
 import { generate as generateRandomWord } from "random-words";
 import { Socket } from "socket.io";
 
-import { createSession, deleteSession, emitClueYearRangeUpdate, emitGamePreviewUpdate, emitLeaderboardUpdate, emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, joinSessionAsHost, updateVoiceDuration } from "./session-utils.js";
-import { generateTriviaGame } from "../api-requests/generate-trivia-game.js";
+import { createSession, deleteSession, emitClueYearRangeUpdate, emitGamePreviewUpdate, emitLeaderboardUpdate, emitServerError, emitStateUpdate, emitTriviaRoundUpdate, getSession, joinSessionAsHost, runWithErrorHandling, updateVoiceDuration } from "./session-utils.js";
 import { io } from "../controller.js";
 import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatText } from "../misc/text-utils.js";
@@ -32,42 +31,34 @@ function handleConnect(socket: Socket, clientID: string) {
     createSession(sessionName, socket.id, clientID);
     joinSessionAsHost(socket, sessionName);
 
-    generateGamePreview(socket, sessionName);
+    return generateGamePreview(socket, sessionName);
 }
 
-// pre-generate the entire trivia game while we're still in the lobby so the hosts can preview (and re-roll) the round 1 categories
+// pre-generate the entire trivia game while we're still in the lobby so the hosts can preview (and re-roll) some of its categories
 async function generateGamePreview(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.Lobby)) {
         return;
     }
 
-    session.gamePreviewToken++;
-    const gamePreviewToken = session.gamePreviewToken;
     session.gamePreviewFailed = false;
 
-    let triviaGame;
+    let didGenerateGame = false;
 
     try {
-        triviaGame = await generateTriviaGame(TriviaGameSettings.clone(session.triviaGameSettings));
+        didGenerateGame = await session.generateTriviaGame(session.triviaGameSettings);
     }
     catch (e) {
         emitServerError(e, socket);
 
-        if (session.gamePreviewToken === gamePreviewToken) {
-            session.gamePreviewFailed = true;
-            emitGamePreviewUpdate(sessionName);
-        }
-
+        session.gamePreviewFailed = true;
+        emitGamePreviewUpdate(sessionName);
         return;
     }
 
-    if ((session.state !== SessionState.Lobby) || (session.gamePreviewToken !== gamePreviewToken)) {
-        return;
+    if (didGenerateGame) {
+        emitGamePreviewUpdate(sessionName);
     }
-
-    session.triviaGame = triviaGame;
-    emitGamePreviewUpdate(sessionName);
 }
 
 async function handleGenerateGamePreview(socket: Socket, sessionName: string) {
@@ -106,7 +97,7 @@ function handleUpdateGameSettingsPreset(socket: Socket, sessionName: string, gam
 
     // if we have a trivia game already it must have been made with the old preset. discard it and roll a fresh preview
     session.triviaGame = undefined;
-    generateGamePreview(socket, sessionName);
+    return generateGamePreview(socket, sessionName);
 }
 
 function handleUpdateClueYearRange(socket: Socket, sessionName: string, minClueYear: number, maxClueYear: number) {
@@ -129,7 +120,7 @@ function handleUpdateClueYearRange(socket: Socket, sessionName: string, minClueY
 
     // the categories we already have were pulled from the old year range. discard them and roll a fresh preview
     session.triviaGame = undefined;
-    generateGamePreview(socket, sessionName);
+    return generateGamePreview(socket, sessionName);
 }
 
 function handleUpdateVoiceType(socket: Socket, sessionName: string, voiceType: VoiceType) {
@@ -141,7 +132,7 @@ function handleUpdateVoiceType(socket: Socket, sessionName: string, voiceType: V
     debugLog(LogCategory.Voice, `updating session (${sessionName}) to use voice type: ${voiceType}`, LogVerbosity.Verbose);
 
     session.voiceType = voiceType;
-    io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateVoiceType, voiceType, !process.env.USE_OPENAI_TTS /* modernVoicesDisabled */);
+    io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateVoiceType, voiceType, !process.env.GOOGLE_TTS_API_KEY /* modernVoicesDisabled */);
 }
 
 function handleUpdateVoiceSpeed(socket: Socket, sessionName: string, voiceSpeed: number) {
@@ -213,6 +204,10 @@ function handleLeaveSession(socket: Socket, sessionName: string) {
 }
 
 async function handleGenerateCustomGame(socket: Socket, sessionName: string, gameSettings: TriviaGameSettings, callback: HostSocketCallback[HostSocket.GenerateCustomGame]) {
+    if (typeof callback !== "function") {
+        return;
+    }
+
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.Lobby)) {
         return;
@@ -240,7 +235,11 @@ async function handleGenerateCustomGame(socket: Socket, sessionName: string, gam
     }
 
     try {
-        await session.generateTriviaGame(cleanGameSettings);
+        const didGenerateGame = await session.generateTriviaGame(cleanGameSettings);
+        if (!didGenerateGame) {
+            callback(false);
+            return;
+        }
     }
     catch (e) {
         emitServerError(e, socket);
@@ -260,19 +259,25 @@ async function handleGenerateCustomGame(socket: Socket, sessionName: string, gam
 
 function handlePlayAgain(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
-    if (!session || (session.state !== SessionState.GameOver)) {
+    if (!session || (session.state !== SessionState.GameOver) || (session.currentAnnouncement !== undefined)) {
         return;
     }
 
     session.resetGame();
     emitStateUpdate(sessionName);
     emitTriviaRoundUpdate(sessionName);
-    emitLeaderboardUpdate(socket);
+
+    for (const hostID in session.hosts) {
+        const hostSocket = io.sockets.sockets.get(hostID);
+        if (hostSocket) {
+            emitLeaderboardUpdate(hostSocket);
+        }
+    }
 
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateGameSettingsPreset, session.triviaGameSettingsPreset, true /* fromServer */);
     emitClueYearRangeUpdate(sessionName);
 
-    generateGamePreview(socket, sessionName);
+    return generateGamePreview(socket, sessionName);
 }
 
 const handlers: Record<HostSocket, Function> = {
@@ -290,18 +295,14 @@ const handlers: Record<HostSocket, Function> = {
 }
 
 export default function handleHostEvent(socket: Socket, event: HostSocket, ...args: any[]) {
-    try {
+    runWithErrorHandling(() => {
         // handle any events that could occur before this host has joined a session
         // (these handlers won't take sessionName as their second param like all the other ones do)
         if ((event === HostSocket.Connect) || (event === HostSocket.AttemptSpectate)) {
-            handlers[event](socket, ...args);
-            return;
+            return handlers[event](socket, ...args);
         }
 
         const sessionName = (socket as any).sessionName;
-        handlers[event](socket, sessionName, ...args);
-    }
-    catch (e) {
-        emitServerError(e, socket);
-    }
+        return handlers[event](socket, sessionName, ...args);
+    }, socket);
 }

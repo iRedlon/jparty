@@ -3,7 +3,6 @@ import { Box, Heading } from "@chakra-ui/react";
 import { SessionState, TriviaCategory, TriviaClue, TriviaClueBonus } from "jparty-shared";
 
 import { DebugCommand, handleDebugCommand } from "../../misc/debug-command";
-import { formatDollarValueString } from "../../misc/client-utils";
 
 interface CategoryBoxProps {
     triviaCategory: TriviaCategory,
@@ -15,7 +14,7 @@ export default function CategoryBox({ triviaCategory, triviaClue }: CategoryBoxP
 
     let clueValueString = "";
     if (!isWagerBonus) {
-        clueValueString = `for ${formatDollarValueString(triviaClue.value)}`;
+        clueValueString = `for $${triviaClue.value}`;
     }
 
     return (

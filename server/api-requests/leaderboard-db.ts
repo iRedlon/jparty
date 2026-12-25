@@ -1,6 +1,6 @@
 
 import dotenv from "dotenv";
-import { LeaderboardPlayers, LeaderboardPlayerSchema, LeaderboardStatsSchema, LeaderboardType, NUM_LEADERBOARD_SPOTS, PLACEHOLDER_LEADERBOARD_PLAYERS, Player } from "jparty-shared";
+import { ClaimedLeaderboardSpot, LeaderboardPlayers, LeaderboardPlayerSchema, LeaderboardStatsSchema, LeaderboardType, NUM_LEADERBOARD_SPOTS, PLACEHOLDER_LEADERBOARD_PLAYERS } from "jparty-shared";
 import { MongoClient } from "mongodb";
 
 import { TelemetryEvent, sendTelemetryEvent } from "../misc/telemetry";
@@ -9,7 +9,7 @@ import { debugLog, LogCategory, LogVerbosity } from "../misc/log";
 const MONGO_LEADERBOARD_DB_NAME = "leaderboard";
 const MONGO_LEADERBOARD_STATS_COLLECTION_NAME = "stats";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 const client: MongoClient | undefined = process.env.MONGO_CONNECTION_STRING ? new MongoClient(process.env.MONGO_CONNECTION_STRING) : undefined;
 const useFakeLeaderboard = !!process.env.DEBUG_MODE || !client;
@@ -73,7 +73,7 @@ export async function recordLeaderboardGameStats(moneyEarned: number) {
         return;
     }
 
-    for (const type of Object.values(LeaderboardType)) {
+    await Promise.all(Object.values(LeaderboardType).map(async (type) => {
         try {
             const db = client.db(MONGO_LEADERBOARD_DB_NAME);
             const stats = db.collection(MONGO_LEADERBOARD_STATS_COLLECTION_NAME);
@@ -82,28 +82,25 @@ export async function recordLeaderboardGameStats(moneyEarned: number) {
         } catch (e) {
             console.error(e);
         }
-    }
+    }));
 }
 
-export async function addNewLeaderboardPlayer(player: Player, sessionName?: string) {
-    const newLeaderboardPlayer = {
-        name: player.name,
-        score: player.score,
-        timestampMs: Date.now()
-    } as LeaderboardPlayerSchema;
+// returns the best spot that this player claimed (if any)
+export async function addNewLeaderboardPlayer(name: string, score: number, sessionName?: string): Promise<ClaimedLeaderboardSpot | undefined> {
+    const timestampMs = Date.now();
 
-    const allTimeSpot = await updateLeaderboard(LeaderboardType.AllTime, newLeaderboardPlayer, sessionName);
-    const monthlySpot = await updateLeaderboard(LeaderboardType.Monthly, newLeaderboardPlayer, sessionName);
-    const weeklySpot = await updateLeaderboard(LeaderboardType.Weekly, newLeaderboardPlayer, sessionName);
+    const [allTimeSpot, monthlySpot, weeklySpot] = await Promise.all([LeaderboardType.AllTime, LeaderboardType.Monthly, LeaderboardType.Weekly].map(type => {
+        return updateLeaderboard(type, { name: name, score: score, timestampMs: timestampMs } as LeaderboardPlayerSchema, sessionName);
+    }));
 
     if (allTimeSpot) {
-        player.claimedLeaderboardSpot = { type: LeaderboardType.AllTime, spot: allTimeSpot };
+        return { type: LeaderboardType.AllTime, spot: allTimeSpot };
     }
     else if (monthlySpot) {
-        player.claimedLeaderboardSpot = { type: LeaderboardType.Monthly, spot: monthlySpot };
+        return { type: LeaderboardType.Monthly, spot: monthlySpot };
     }
     else if (weeklySpot) {
-        player.claimedLeaderboardSpot = { type: LeaderboardType.Weekly, spot: weeklySpot };
+        return { type: LeaderboardType.Weekly, spot: weeklySpot };
     }
 }
 
@@ -154,7 +151,6 @@ async function updateLeaderboard(type: LeaderboardType, newLeaderboardPlayer: Le
         const leaderboardSpot = leaderboardPlayerSchemas.length - newPlayerIndex;
 
         sendTelemetryEvent(TelemetryEvent.LeaderboardChange, sessionName, {
-            player_name: newLeaderboardPlayer.name,
             leaderboard_type: type,
             leaderboard_spot: leaderboardSpot,
             leaderboard_score: newLeaderboardPlayer.score

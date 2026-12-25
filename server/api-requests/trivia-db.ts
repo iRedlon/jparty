@@ -1,12 +1,12 @@
 
 import dotenv from "dotenv";
-import { TriviaCategorySchema, TriviaClueDifficulty, TriviaFinalClueSchema } from "jparty-shared";
+import { NORMAL_GAME_SETTINGS, PARTY_GAME_SETTINGS, TriviaCategorySchema, TriviaClueDifficulty, TriviaFinalClueSchema } from "jparty-shared";
 import { MongoClient } from "mongodb";
 
 import { getTestCategorySchema, getTestFinalClueSchema } from "./test-trivia-data";
 import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log";
 
-dotenv.config();
+dotenv.config({ quiet: true });
 
 export const TRIVIA_DB_NAME = process.env.TRIVIA_DB_NAME || "trivia";
 export const CATEGORY_COLLECTION_NAME = "categories";
@@ -44,10 +44,49 @@ function getCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCl
     const cacheKey = `${minYear}:${maxYear}:${minRequiredCluesPerDifficulty}`;
 
     const cachedEntry = categoryIDCache[cacheKey];
-    if (cachedEntry && (Date.now() < cachedEntry.expirationTimeMs)) {
+    if (cachedEntry) {
+        if (Date.now() >= cachedEntry.expirationTimeMs) {
+            cachedEntry.expirationTimeMs = Date.now() + CATEGORY_ID_CACHE_DURATION_MS;
+
+            findCandidateCategoryIDs(minYear, maxYear, minRequiredCluesPerDifficulty)
+                .then(ids => { cachedEntry.idsPromise = Promise.resolve(ids); })
+                .catch(e => console.error(e));
+        }
+
         return cachedEntry.idsPromise;
     }
 
+    const idsPromise = findCandidateCategoryIDs(minYear, maxYear, minRequiredCluesPerDifficulty);
+    idsPromise.catch(() => delete categoryIDCache[cacheKey]);
+    categoryIDCache[cacheKey] = { idsPromise: idsPromise, expirationTimeMs: Date.now() + CATEGORY_ID_CACHE_DURATION_MS };
+
+    return idsPromise;
+}
+
+// this is by far the slowest part of generating a game, so have it ready for the settings that almost every game uses
+export async function warmCategoryIDCache() {
+    if (!client) {
+        return;
+    }
+
+    try {
+        for (const { minClueYear, maxClueYear, roundSettings } of [NORMAL_GAME_SETTINGS, PARTY_GAME_SETTINGS]) {
+            const maxNumClues = Math.max(...roundSettings.map(settings => settings.numClues));
+
+            // the normal game only ever needs one clue of each difficulty. the party game is randomized, so it might need more than that
+            const maxRequiredCluesPerDifficulty = (roundSettings === NORMAL_GAME_SETTINGS.roundSettings) ? 1 : maxNumClues;
+
+            for (let minRequiredClues = 1; minRequiredClues <= maxRequiredCluesPerDifficulty; minRequiredClues++) {
+                await getCandidateCategoryIDs(minClueYear, maxClueYear, minRequiredClues);
+            }
+        }
+    }
+    catch (e) {
+        console.error(e);
+    }
+}
+
+async function findCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCluesPerDifficulty: number): Promise<any[]> {
     const db = client!.db(TRIVIA_DB_NAME);
     const categoryCollection = db.collection(CATEGORY_COLLECTION_NAME);
 
@@ -76,16 +115,13 @@ function getCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCl
         minRequiredCluesMatch[`clues.${difficulty}.${minRequiredCluesPerDifficulty - 1}`] = { $exists: true }
     }
 
-    const idsPromise = categoryCollection.aggregate([
+    const docs = await categoryCollection.aggregate([
         { $set: clueYearFilter },
         { $match: minRequiredCluesMatch },
         { $project: { _id: 1 } }
-    ]).toArray().then(docs => docs.map(doc => doc._id));
+    ]).toArray();
 
-    idsPromise.catch(() => delete categoryIDCache[cacheKey]);
-    categoryIDCache[cacheKey] = { idsPromise: idsPromise, expirationTimeMs: Date.now() + CATEGORY_ID_CACHE_DURATION_MS };
-
-    return idsPromise;
+    return docs.map(doc => doc._id);
 }
 
 export async function getRandomCategorySchema(minYear: number, maxYear: number, clueDifficultyOrder: TriviaClueDifficulty[]) {

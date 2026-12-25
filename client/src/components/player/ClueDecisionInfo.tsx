@@ -1,15 +1,17 @@
 
 import { Box, Button, Stack, Text } from "@chakra-ui/react";
-import { MAX_EARNED_REVERSAL_SCORE_FOR_LEADERBOARD, PlayerSocket, SocketID, TriviaClueBonus, TriviaClueDecision } from "jparty-shared";
+import { MAX_EARNED_REVERSAL_SCORE_FOR_LEADERBOARD, PlayerSocket, SessionPlayers, SocketID, TriviaClueBonus, TriviaClueDecision } from "jparty-shared";
 import { useContext, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
 import { formatDollarValueString } from "../../misc/client-utils";
-import { socket } from "../../misc/socket";
+import { getOwnPlayerID } from "../../misc/own-player";
+import { emitAction } from "../../misc/socket";
 
-function getNumRequiredVoters(numPlayers: number) {
-    const halfNumPlayers = numPlayers / 2;
-    return Math.max(Math.floor(halfNumPlayers), Math.floor(halfNumPlayers + 1));
+// reversing a decision takes more than half of the players who are connected right now
+function getNumRequiredVoters(sessionPlayers: SessionPlayers) {
+    const numConnectedPlayers = Object.values(sessionPlayers).filter(player => player.connected).length;
+    return Math.floor(numConnectedPlayers / 2) + 1;
 }
 
 interface ClueDecisionInfoProps {
@@ -20,6 +22,7 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     const context = useContext(LayoutContext);
 
     const [isConfirmingVote, setIsConfirmingVote] = useState(false);
+    const [votedClueID, setVotedClueID] = useState<number | undefined>();
 
     const player = context.sessionPlayers[playerID];
     if (!player) {
@@ -37,10 +40,13 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     const clueValueString = (info.decision !== TriviaClueDecision.NeedsMoreDetail) && ` for ${formatDollarValueString(info.clueValue * decisionModifier)}`;
 
     // voting info
-    const numCurrentVoters = Object.keys(info.reversalVoterIDs).length;
-    const numRequiredVoters = getNumRequiredVoters(Object.keys(context.sessionPlayers).length);
+    const numRequiredVoters = getNumRequiredVoters(context.sessionPlayers);
 
-    const hasVotedToReverseDecision = info.reversalVoterIDs.includes(socket.id || "");
+    // count our own vote right away instead of waiting for the server to hear about it
+    const isVoteConfirmed = info.reversalVoterIDs.includes(getOwnPlayerID(context.sessionPlayers) || "");
+    const hasVotedToReverseDecision = isVoteConfirmed || (votedClueID === info.clue.id);
+    const numCurrentVoters = info.reversalVoterIDs.length + ((hasVotedToReverseDecision && !isVoteConfirmed) ? 1 : 0);
+
     const canVoteToReverseDecision = !hasVotedToReverseDecision && (info.decision !== TriviaClueDecision.NeedsMoreDetail) && !info.isReversal && (info.clue.bonus !== TriviaClueBonus.AllWager);
 
     // check to see if this responder is currently qualified for the leaderboard, and that this reversal would grant them enough money to disqualify them
@@ -52,7 +58,8 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
         setIsConfirmingVote(false);
 
         // playerID is the socket ID of the player whose decision we want to reverse
-        socket.emit(PlayerSocket.VoteToReverseDecision, playerID);
+        setVotedClueID(info.clue.id);
+        emitAction(PlayerSocket.VoteToReverseDecision, [playerID], () => setVotedClueID(undefined));
     }
 
     const handleVoteClick = () => {
@@ -65,7 +72,7 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
     }
 
     return (
-        <Box key={player.clientID} className={"child-box"} padding={"0.5em"} margin={"0.5em"}>
+        <Box key={player.publicID} className={"child-box"} padding={"0.5em"} margin={"0.5em"}>
             <Text wordBreak={"keep-all"}> "<i>{info.response}</i>" was {rulingString} {info.decision} {clueValueString}</Text>
 
             {canVoteToReverseDecision && !isConfirmingVote &&
@@ -84,7 +91,7 @@ export default function ClueDecisionInfo({ playerID }: ClueDecisionInfoProps) {
                 </>
             )}
 
-            {hasVotedToReverseDecision && <Text>{numCurrentVoters}/{numRequiredVoters} required votes to reverse</Text>}
+            {hasVotedToReverseDecision && !info.isReversal && <Text>{numCurrentVoters}/{numRequiredVoters} required votes to reverse</Text>}
         </Box>
     )
 }

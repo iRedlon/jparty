@@ -56,7 +56,7 @@
 
 .session-state-exit #logo-box {
     animation-name: slide-from-top;
-    animation-duration: 1s;
+    animation-duration: 0.75s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -75,7 +75,7 @@
 
 .session-state-exit #game-settings-preset-box {
     animation-name: slide-from-bottom;
-    animation-duration: 1s;
+    animation-duration: 0.75s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -94,7 +94,7 @@
 
 .session-state-exit #leaderboard-box {
     animation-name: slide-from-right;
-    animation-duration: 1s;
+    animation-duration: 0.75s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;
@@ -113,7 +113,7 @@
 
 .session-state-exit #joined-players-box {
     animation-name: slide-from-left;
-    animation-duration: 1s;
+    animation-duration: 0.75s;
     animation-timing-function: ease-in-out;
     animation-direction: reverse;
     animation-fill-mode: both;

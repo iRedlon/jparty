@@ -1,12 +1,13 @@
 
 import { Box, Heading, Stack, Text } from "@chakra-ui/react";
-import { Player, PlayerResponseType, SessionState, TriviaCategory, TriviaClue } from "jparty-shared";
+import { PlayerResponseType, SessionState, TriviaCategory, TriviaClue } from "jparty-shared";
 import { useContext, useRef } from "react";
 import { CSSTransition } from "react-transition-group";
 
 import CategoryBox from "./CategoryBox";
 import ResponderInfo from "./ResponderInfo";
 import { LayoutContext } from "../common/Layout";
+import { HOST_TRANSITION_TIMEOUT_MS } from "../../misc/ui-constants";
 
 import "../../style/components/HostClue.css";
 
@@ -41,26 +42,13 @@ interface HostClueProps {
 export default function HostClue({ triviaCategory, triviaClue, showCorrectAnswer, numSubmittedResponders, numResponders }: HostClueProps) {
     const questionBoxRef = useRef(null);
     const correctAnswerRef = useRef(null);
-    const frozenSpotlightResponderRef = useRef<Player | undefined>(undefined);
 
     const context = useContext(LayoutContext);
 
     const showQuestion = context.sessionState !== SessionState.ReadingClueSelection;
     let showClueDecision = false;
 
-    let spotlightResponder = context.spotlightResponderID ? context.sessionPlayers[context.spotlightResponderID] : undefined;
-
-    if (context.sessionState === SessionState.ReadingClueDecision) {
-        if (spotlightResponder) {
-            frozenSpotlightResponderRef.current = spotlightResponder;
-        }
-        else if (!triviaClue.isAllPlayClue()) {
-            spotlightResponder = frozenSpotlightResponderRef.current;
-        }
-    }
-    else {
-        frozenSpotlightResponderRef.current = undefined;
-    }
+    const spotlightResponder = context.spotlightResponderID ? context.sessionPlayers[context.spotlightResponderID] : undefined;
 
     if (spotlightResponder && spotlightResponder.clueDecisionInfo && context.sessionState === SessionState.ReadingClueDecision) {
         showClueDecision = context.debugMode || (spotlightResponder.clueDecisionInfo.clue.id === triviaClue.id);
@@ -76,7 +64,7 @@ export default function HostClue({ triviaCategory, triviaClue, showCorrectAnswer
             <Box margin={"0.25em"} />
 
             <Box height={"50vh"} width={"50vw"} marginLeft={"auto"} marginRight={"auto"} position={"relative"}>
-                <CSSTransition nodeRef={questionBoxRef} in={showQuestion} timeout={{ enter: 1050, exit: 1000 }} classNames={"question-box"}
+                <CSSTransition nodeRef={questionBoxRef} in={showQuestion} timeout={HOST_TRANSITION_TIMEOUT_MS} classNames={"question-box"}
                     appear mountOnEnter unmountOnExit>
 
                     <Box ref={questionBoxRef} id={"question-box"} className={"box"}>

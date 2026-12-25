@@ -1,18 +1,17 @@
 
 import { ExternalLinkIcon, RepeatIcon } from "@chakra-ui/icons";
-import { Box, Button, Divider, Heading, Input, Link, ListItem, Select, Stack, Text, Tooltip, UnorderedList } from "@chakra-ui/react";
+import { Box, Button, Divider, Heading, Link, ListItem, Select, Stack, Text, Tooltip, UnorderedList } from "@chakra-ui/react";
 import {
     getClueYearOptions, getPresetGameSettings, getSortedSessionPlayerIDs, HostSocket, LeaderboardPlayers, LeaderboardPlayerSchema,
     LeaderboardStatsSchema, LeaderboardType, Player, SocketID, TriviaGameSettingsPreset
 } from "jparty-shared";
 import { QRCodeSVG } from "qrcode.react";
-import { useContext, useRef, useState } from "react";
+import { useContext, useLayoutEffect, useRef, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
-import { emitLeaveSession } from "../common/MenuPanel_Settings";
-import { formatDollarValueString, getClientID } from "../../misc/client-utils";
+import { formatDollarValueString } from "../../misc/client-utils";
 import { socket } from "../../misc/socket";
-import { LocalStorageKey, PATCH_NOTES_LINK } from "../../misc/ui-constants";
+import { PATCH_NOTES_LINK } from "../../misc/ui-constants";
 
 import "../../style/components/HostLobby.css";
 
@@ -31,7 +30,7 @@ function JoinedPlayerBox(player: Player) {
     }
 
     return (
-        <Stack key={player.clientID} direction={"row"} justifyContent={"center"} paddingTop={"1em"} gap={"1em"}>
+        <Stack key={player.publicID} direction={"row"} justifyContent={"center"} paddingTop={"1em"} gap={"1em"}>
             <Box className={"child-box"} height={"4em"} minHeight={"4em"} width={"4em"} minWidth={"4em"}>
                 <img src={player.signatureImageBase64} />
             </Box>
@@ -65,6 +64,59 @@ function LeaderboardPlayerBox(leaderboardType: LeaderboardType, leaderboardPlaye
     );
 }
 
+function UnderlinedHeading({ text, fontSize, ruleWidth }: { text: string, fontSize: string, ruleWidth: string }) {
+    return (
+        <Box width={"fit-content"} marginLeft={"auto"} marginRight={"auto"}>
+            <Heading className={"logo-text"} fontSize={fontSize} paddingLeft={"0.25em"} paddingRight={"0.25em"}>{text}</Heading>
+            <Divider borderColor={"black"} borderBottomWidth={ruleWidth} opacity={1} marginTop={"0.1em"} marginBottom={"0.1em"} />
+        </Box>
+    );
+}
+
+const NUM_PREVIEW_CATEGORIES_PER_ROUND = 3;
+const MIN_PREVIEW_CATEGORY_FONT_PERCENT = 70;
+
+// shrinks long category names to fit on their line. names that still don't fit at the smallest size get cut off
+function PreviewCategoryName({ categoryName }: { categoryName: string }) {
+    const textRef = useRef<HTMLSpanElement>(null);
+
+    useLayoutEffect(() => {
+        const text = textRef.current;
+        if (!text) {
+            return;
+        }
+
+        const textRange = document.createRange();
+        textRange.selectNodeContents(text);
+
+        const fitText = () => {
+            // text doesn't scale perfectly with its font size, so step down until it actually fits
+            for (let fontPercent = 100; fontPercent >= MIN_PREVIEW_CATEGORY_FONT_PERCENT; fontPercent -= 2) {
+                text.style.fontSize = `${fontPercent}%`;
+
+                if (textRange.getBoundingClientRect().width < (text.getBoundingClientRect().width - 1)) {
+                    break;
+                }
+            }
+        };
+
+        fitText();
+
+        const resizeObserver = new ResizeObserver(fitText);
+        resizeObserver.observe(text.parentElement!);
+
+        return () => resizeObserver.disconnect();
+    }, [categoryName]);
+
+    return (
+        <ListItem height={"1.35em"} title={categoryName}>
+            <Text ref={textRef} as={"span"} display={"block"} lineHeight={"1.35rem"} whiteSpace={"nowrap"} overflow={"hidden"} textOverflow={"ellipsis"}>
+                {categoryName}
+            </Text>
+        </ListItem>
+    );
+}
+
 function clueYearSelect(value: number, onSelect: (year: number) => void, id: string, isDisabled: boolean) {
     return (
         <Select id={id} value={value} onChange={(e) => onSelect(parseInt(e.target.value))} isDisabled={isDisabled}
@@ -90,7 +142,7 @@ interface HostLobbyProps {
     setMinClueYear: Function;
     maxClueYear: number;
     setMaxClueYear: Function;
-    gamePreviewCategoryNames: string[] | undefined;
+    gamePreviewCategoryNames: string[][] | undefined;
     setGamePreviewCategoryNames: Function;
 }
 
@@ -101,7 +153,6 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
     const joinedPlayersBoxRef = useRef(null);
 
     const context = useContext(LayoutContext);
-    const [spectateSessionName, setSpectateSessionName] = useState("");
     const [currentLeaderboardType, setCurrentLeaderboardType] = useState(LeaderboardType.AllTime);
 
     const [pendingGameSettingsPreset, setPendingGameSettingsPreset] = useState<TriviaGameSettingsPreset | undefined>();
@@ -148,17 +199,6 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
         socket.emit(HostSocket.GenerateGamePreview);
     }
 
-    const emitAttemptSpectate = () => {
-        socket.emit(HostSocket.AttemptSpectate, spectateSessionName, getClientID());
-        setSpectateSessionName("");
-    }
-
-    const switchToPlayer = () => {
-        context.setIsPlayer(true);
-        localStorage.setItem(LocalStorageKey.IsPlayer, "true");
-        emitLeaveSession(false);
-    }
-
     const sortedSessionPlayerIDs = getSortedSessionPlayerIDs(context.sessionPlayers);
 
     let leaderboardPlayers = undefined;
@@ -187,11 +227,11 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
     return (
         <Stack direction={"row"}>
             <Box ref={joinedPlayersBoxRef} id={"joined-players-box"} className={"box side-box"}>
-                {context.sessionName && (
-                    <Box className={"child-box"} width={"fit-content"} marginLeft={"auto"} marginRight={"auto"} padding={"0.5em"} display={"flex"}>
-                        <QRCodeSVG value={`${window.location.origin}/?join=${context.sessionName}`} marginSize={1} style={{ width: "12em", height: "12em" }} />
-                    </Box>
-                )}
+                <Box>
+                    <UnderlinedHeading text={"session name"} fontSize={"1.5em"} ruleWidth={"3px"} />
+                    <Heading className={"logo-text"} fontSize={"3em"}><i>{context.sessionName}</i></Heading>
+                </Box>
+
                 <Box id={"joined-players-list-box"}>
                     {sortedSessionPlayerIDs.map((playerID: SocketID) => {
                         return JoinedPlayerBox(context.sessionPlayers[playerID]);
@@ -204,40 +244,18 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
                     <Heading className={"logo-text"} fontSize={"4em"}>jparty!</Heading>
                     <Heading className={"logo-text"} fontSize={"1.5em"}><i>a free couch co-op Jeopardy! game</i></Heading>
                     {<Link href={PATCH_NOTES_LINK} isExternal>
-                        <i><u>version 1.1 patch notes</u></i> <ExternalLinkIcon mx={"2px"} />
+                        <i><u>version 1.2 patch notes</u></i> <ExternalLinkIcon mx={"2px"} />
                     </Link>}
 
-                    <Divider marginTop={"0.5em"} marginBottom={"0.5em"} />
-
-                    <Box>
-                        join on your phone with session name:
-                        <Heading className={"logo-text"} fontSize={"3em"} marginBottom={"-0.1em"}>{context.sessionName}</Heading>
-                    </Box>
-
-                    <Divider marginTop={"0.5em"} marginBottom={"0.5em"} />
-
-                    <Box>
-                        or, spectate an existing session with name:
-                        <Stack direction={"row"} display={"flex"} justifyContent={"center"} marginTop={"0.5em"}>
-                            <Input id={"spectate-session-name"} value={spectateSessionName} onChange={(e) => setSpectateSessionName(e.target.value)} width={"10em"} />
-                            <Button onClick={emitAttemptSpectate} isDisabled={!spectateSessionName} colorScheme={"blue"}>spectate</Button>
-                        </Stack>
-                    </Box>
-
-                    <Divider marginTop={"0.5em"} marginBottom={"0.5em"} />
-
-                    <Box>
-                        or, use your computer to play instead:
-                        <Stack direction={"row"} display={"flex"} justifyContent={"center"} marginTop={"0.5em"}>
-                            <Button onClick={switchToPlayer} colorScheme={"blue"}>switch to player</Button>
-                        </Stack>
+                    <Box className={"child-box"} width={"fit-content"} marginTop={"1em"} marginLeft={"auto"} marginRight={"auto"} padding={"0.5em"} display={"flex"}>
+                        <QRCodeSVG value={`${window.location.origin}/?join=${context.sessionName}`} marginSize={1} style={{ width: "15em", height: "15em" }} />
                     </Box>
                 </Box>
 
                 <Box marginTop={"0.2em"} marginBottom={"0.2em"} />
 
                 <Box id={"game-settings-preset-box"} className={"box"} padding={"1.5em"}>
-                    <Heading size={"sm"} className={"logo-text"} fontSize={"2em"}>category preview</Heading>
+                    <Heading size={"sm"} className={"logo-text"} fontSize={"2em"}>game settings</Heading>
 
                     <Stack direction={"row"} justifyContent={"center"} marginTop={"0.5em"} marginBottom={"0.5em"}>
                         <Tooltip label={"standard rules. counts for public leaderboard"} placement={"top"}>
@@ -285,29 +303,31 @@ export default function HostLobby({ allTimeLeaderboardPlayers, monthlyLeaderboar
                         </Box>
                     )}
 
-                    <Box width={"21em"} height={"4.5em"} marginLeft={"auto"} marginRight={"auto"} marginTop={"0.5em"} marginBottom={"0.5em"}
-                        display={"flex"} justifyContent={"center"} alignItems={"center"}>
-                        {gamePreviewCategoryNames && !gamePreviewCategoryNames.length ? (
-                            <Text><i>not enough clues between {minClueYear} and {maxClueYear}. try a wider range</i></Text>
-                        ) : gamePreviewCategoryNames ? (
-                            <Stack direction={"row"} justifyContent={"center"} alignItems={"center"} gap={"1em"}>
-                                <UnorderedList justifyContent={"center"} listStyleType={"none"} margin={0} width={"10em"}>
-                                    {gamePreviewCategoryNames.slice(0, 3).map((categoryName, index) => (
-                                        <ListItem key={`game-preview-category-${index}`} noOfLines={1}>{categoryName}</ListItem>
-                                    ))}
-                                </UnorderedList>
+                    {/* positioned absolutely so that long category names can't stretch the panel */}
+                    <Box position={"relative"} height={"7.5em"} marginTop={"0.5em"} marginBottom={"0.5em"}>
+                        <Box position={"absolute"} inset={0} display={"flex"} justifyContent={"center"} alignItems={"center"}>
+                            {gamePreviewCategoryNames && !gamePreviewCategoryNames.length ? (
+                                <Text><i>not enough clues between {minClueYear} and {maxClueYear}. try a wider range</i></Text>
+                            ) : gamePreviewCategoryNames ? (
+                                <Stack direction={"row"} justifyContent={"center"} alignItems={"center"} gap={"0.75em"} width={"100%"} paddingLeft={"1em"} paddingRight={"1em"}>
+                                    {gamePreviewCategoryNames.map((roundCategoryNames, roundIndex) => (
+                                        <Box key={`game-preview-round-${roundIndex}`} flex={"1 1 0"} minWidth={0} lineHeight={1.35}>
+                                            <UnderlinedHeading text={`round ${roundIndex + 1} preview`} fontSize={"1.05em"} ruleWidth={"2px"} />
 
-                                <Divider orientation={"vertical"} height={"4em"} />
+                                            <UnorderedList listStyleType={"none"} margin={0}>
+                                                {roundCategoryNames.slice(0, NUM_PREVIEW_CATEGORIES_PER_ROUND).map((categoryName, index) => (
+                                                    <PreviewCategoryName key={`game-preview-category-${index}`} categoryName={categoryName} />
+                                                ))}
+                                            </UnorderedList>
 
-                                <UnorderedList justifyContent={"center"} listStyleType={"none"} margin={0} width={"10em"}>
-                                    {gamePreviewCategoryNames.slice(3).map((categoryName, index) => (
-                                        <ListItem key={`game-preview-category-${index}`} noOfLines={1}>{categoryName}</ListItem>
+                                            {roundCategoryNames.length > NUM_PREVIEW_CATEGORIES_PER_ROUND && <Text><i>and others...</i></Text>}
+                                        </Box>
                                     ))}
-                                </UnorderedList>
-                            </Stack>
-                        ) : (
-                            <Text><i>randomizing categories...</i></Text>
-                        )}
+                                </Stack>
+                            ) : (
+                                <Text><i>randomizing categories...</i></Text>
+                            )}
+                        </Box>
                     </Box>
 
                     <Button

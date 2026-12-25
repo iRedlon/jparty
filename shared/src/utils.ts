@@ -32,6 +32,11 @@ export function getRandomChoiceNoRepeat<Type>(a: Type[]) {
     return a[index];
 }
 
+export function parseWager(text: string) {
+    const match = text.replace(/[$,\s]/g, "").match(/-?\d+/);
+    return match ? parseInt(match[0]) : NaN;
+}
+
 export function getWeightedRandomNum(distribution: Object) {
     return parseInt(getWeightedRandomKey(distribution));
 }

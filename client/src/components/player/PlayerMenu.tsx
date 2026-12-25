@@ -4,7 +4,6 @@ import {
   ModalBody,
   ModalCloseButton,
   ModalContent,
-  ModalOverlay,
   Select,
   Tabs,
   TabList,
@@ -16,6 +15,7 @@ import { getEnumKeys, PlayerState } from "jparty-shared";
 import { useContext } from "react";
 
 import { LayoutContext } from "../common/Layout";
+import MenuOverlay from "../common/MenuOverlay";
 import MenuPanel_Credits from "../common/MenuPanel_Credits";
 import MenuPanel_Debug from "../common/MenuPanel_Debug";
 import MenuPanel_Feedback from "../common/MenuPanel_Feedback";
@@ -83,7 +83,7 @@ export default function PlayerMenu() {
       </Button>
 
       <Modal motionPreset={"none"} isOpen={isOpen} onClose={onClose}>
-        <ModalOverlay />
+        <MenuOverlay />
         <ModalContent
           overflowY={"scroll"}
           height={"80vh"}

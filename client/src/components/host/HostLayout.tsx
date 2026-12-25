@@ -15,10 +15,10 @@ import Announcement from "./HostAnnouncement";
 import { LayoutContext } from "../common/Layout";
 import ServerMessageAlert from "../common/ServerMessage";
 import Timer from "../common/Timer";
-import { getSpeechSynthesisVoices, playAudio, playOpenAIVoice, playSpeechSynthesisVoice, setMusicEndingAfterCurrentTrack, subscribeToMuteState, isAudioMuted, unlockVoiceAudio } from "../../misc/audio";
+import { getSpeechSynthesisVoices, initializeAudio, playAudio, playModernVoice, playSpeechSynthesisVoice, setMusicEndingAfterCurrentTrack, subscribeToMuteState, isAudioMuted, unlockVoiceAudio } from "../../misc/audio";
 import { addMockSocketEventHandler, removeMockSocketEventHandler } from "../../misc/mock-socket";
 import { estimateClientTimeMs, socket } from "../../misc/socket";
-import { Layer } from "../../misc/ui-constants";
+import { HOST_TRANSITION_TIMEOUT_MS, Layer } from "../../misc/ui-constants";
 
 import "../../style/components/HostLayout.css";
 
@@ -51,13 +51,16 @@ export default function HostLayout() {
     const [gameSettingsPreset, setGameSettingsPreset] = useState(TriviaGameSettingsPreset.Normal);
     const [minClueYear, setMinClueYear] = useState(NORMAL_GAME_SETTINGS.minClueYear);
     const [maxClueYear, setMaxClueYear] = useState(NORMAL_GAME_SETTINGS.maxClueYear);
-    const [gamePreviewCategoryNames, setGamePreviewCategoryNames] = useState<string[] | undefined>();
+    const [gamePreviewCategoryNames, setGamePreviewCategoryNames] = useState<string[][] | undefined>();
+    // this lives here instead of in HostBoard so that we can't miss an update while the board is still transitioning onto the screen
+    const [readingCategoryIndex, setReadingCategoryIndex] = useState(-1);
     const [responseWindowOpenTimeMs, setResponseWindowOpenTimeMs] = useState<number | undefined>();
     const [responseWindowOpen, setResponseWindowOpen] = useState(false);
 
     useEffect(() => {
         getSpeechSynthesisVoices();
-        
+        initializeAudio();
+
         socket.on(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
         socket.on(HostServerSocket.UpdateLeaderboardStats, handleUpdateLeaderboardStats);
         socket.on(HostServerSocket.PlayAudio, handlePlayAudio);
@@ -71,7 +74,8 @@ export default function HostLayout() {
         socket.on(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
         socket.on(ServerSocket.StartTimeout, handleStartTimeout);
         socket.on(ServerSocket.StopTimeout, handleStopTimeout);
-        socket.on(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+        socket.on(ServerSocket.UpdateSession, handleUpdateSessionState);
+        socket.on(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
 
         addMockSocketEventHandler(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
         addMockSocketEventHandler(HostServerSocket.UpdateLeaderboardStats, handleUpdateLeaderboardStats);
@@ -84,6 +88,7 @@ export default function HostLayout() {
         addMockSocketEventHandler(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
         addMockSocketEventHandler(ServerSocket.StartTimeout, handleStartTimeout);
         addMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+        addMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
 
         return () => {
             socket.off(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
@@ -99,7 +104,8 @@ export default function HostLayout() {
             socket.off(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
             socket.off(ServerSocket.StartTimeout, handleStartTimeout);
             socket.off(ServerSocket.StopTimeout, handleStopTimeout);
-            socket.off(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+            socket.off(ServerSocket.UpdateSession, handleUpdateSessionState);
+            socket.off(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
 
             removeMockSocketEventHandler(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
             removeMockSocketEventHandler(HostServerSocket.UpdateLeaderboardStats, handleUpdateLeaderboardStats);
@@ -112,6 +118,7 @@ export default function HostLayout() {
             removeMockSocketEventHandler(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
             removeMockSocketEventHandler(ServerSocket.StartTimeout, handleStartTimeout);
             removeMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
+            removeMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
         }
     }, []);
 
@@ -224,7 +231,7 @@ export default function HostLayout() {
         setMaxClueYear(maxClueYear);
     }
 
-    const handleUpdateGamePreview = (categoryNames: string[] | null) => {
+    const handleUpdateGamePreview = (categoryNames: string[][] | null) => {
         setGamePreviewCategoryNames(categoryNames ?? undefined);
     }
 
@@ -232,9 +239,9 @@ export default function HostLayout() {
         playAudio(audioType);
     }
 
-    const handlePlayVoice = (voiceType: VoiceType, voiceLine: string, streamAudio?: boolean, voiceSpeed?: number) => {
-        if (streamAudio) {
-            playOpenAIVoice(voiceType, voiceLine, voiceSpeed);
+    const handlePlayVoice = (voiceType: VoiceType, voiceLine: string, useModernVoice?: boolean, voiceSpeed?: number) => {
+        if (useModernVoice) {
+            playModernVoice(voiceType, voiceLine, voiceSpeed);
         }
         else {
             playSpeechSynthesisVoice(voiceType, voiceLine, voiceSpeed);
@@ -254,6 +261,10 @@ export default function HostLayout() {
         else {
             queuedToHideAnnouncement.current = true;
         }
+    }
+
+    const handleUpdateReadingCategoryIndex = (readingCategoryIndex: number) => {
+        setReadingCategoryIndex(readingCategoryIndex);
     }
 
     const handleUpdateNumSubmittedResponders = (numSubmittedResponders: number, numResponders: number) => {
@@ -297,7 +308,7 @@ export default function HostLayout() {
         }
 
         if ((context.sessionState === SessionState.ReadingCategoryNames) || (context.sessionState === SessionState.PromptClueSelection)) {
-            return [<HostBoard triviaRound={context.triviaRound} />, HostComponentState.Board];
+            return [<HostBoard triviaRound={context.triviaRound} readingCategoryIndex={readingCategoryIndex} />, HostComponentState.Board];
         }
 
         const triviaCategory = context.triviaRound.categories[context.categoryIndex];
@@ -345,12 +356,14 @@ export default function HostLayout() {
             <Flex height={"100vh"} width={"100vw"} alignContent={"center"} justifyContent={"center"}>
                 <Center zIndex={Layer.Bottom}>
                     <SwitchTransition>
-                        <CSSTransition key={componentState as HostComponentState} nodeRef={sessionStateRef} timeout={{ appear: 1050, enter: 1050, exit: 1000 }} classNames={"session-state"}
+                        <CSSTransition key={componentState as HostComponentState} nodeRef={sessionStateRef} timeout={HOST_TRANSITION_TIMEOUT_MS} classNames={"session-state"}
                             appear mountOnEnter unmountOnExit>
 
-                            <Box ref={sessionStateRef}>
-                                {HostComponent}
-                            </Box>
+                            <LayoutContext.Provider value={context}>
+                                <Box ref={sessionStateRef}>
+                                    {HostComponent}
+                                </Box>
+                            </LayoutContext.Provider>
                         </CSSTransition>
                     </SwitchTransition>
                 </Center>
