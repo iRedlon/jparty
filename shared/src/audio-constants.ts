@@ -52,19 +52,19 @@ export enum AudioType {
 }
 
 export enum VoiceType {
-    ModernOrus = "modern_orus",
-    ModernAutonoe = "modern_autonoe",
+    ModernMasculine = "modern_masculine",
+    ModernFeminine = "modern_feminine",
     ClassicMasculine = "classic_masculine",
     ClassicFeminine = "classic_feminine"
 }
 
 // each name is one of Google's Chirp 3 HD voices: https://docs.cloud.google.com/text-to-speech/docs/chirp3-hd
 export const MODERN_VOICES = [
-    { type: VoiceType.ModernOrus, name: "Orus", isFeminine: false },
-    { type: VoiceType.ModernAutonoe, name: "Autonoe", isFeminine: true }
+    { type: VoiceType.ModernMasculine, name: "Iapetus", isFeminine: false },
+    { type: VoiceType.ModernFeminine, name: "Autonoe", isFeminine: true }
 ];
 
-export const DEFAULT_MODERN_VOICE_TYPE = VoiceType.ModernOrus;
+export const DEFAULT_MODERN_VOICE_TYPE = VoiceType.ModernMasculine;
 
 export function getModernVoice(voiceType: VoiceType) {
     return MODERN_VOICES.find(voice => voice.type === voiceType);

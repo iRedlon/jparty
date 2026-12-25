@@ -2,7 +2,7 @@ import { LocalStorageKey } from "./ui-constants";
 
 export function formatDollarValueString(value: number) {
     let sign = value < 0 ? "-" : "";
-    return `${sign}$${Math.abs(value)}`;
+    return `${sign}$${Math.abs(value).toLocaleString("en-US")}`;
 }
 
 const MAX_FULL_SIZE_SCORE_LENGTH = 7;
