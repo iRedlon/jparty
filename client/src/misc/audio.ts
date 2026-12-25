@@ -308,6 +308,11 @@ export function updateVolume(volumeType: VolumeType, volume: number) {
     applyVoiceVolume();
 }
 
+function isSoundEffectPlaying(audioType: AudioType) {
+    const audio = soundEffectAudios[audioType];
+    return !!audio && !audio.paused;
+}
+
 export function playAudio(audioType: AudioType) {
     if (audioType === AudioType.GameMusic) {
         audioType = currentGameMusicAudioType;
@@ -351,6 +356,10 @@ export function playAudio(audioType: AudioType) {
 
     const soundEffectAudio = soundEffectAudios[audioType];
     if (soundEffectAudio) {
+        if ((audioType === AudioType.Applause) && (isSoundEffectPlaying(AudioType.Applause) || isSoundEffectPlaying(AudioType.LongApplause))) {
+            return;
+        }
+
         // correct decision sound effect should take priority over any other that might be playing right now
         if (audioType === AudioType.CorrectDecision) {
             soundEffectAudios[AudioType.ClueResponseSubmitted]?.pause();
