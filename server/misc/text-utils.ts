@@ -67,6 +67,13 @@ export function formatSpokenVoiceLine(text: string, type: VoiceLineType) {
         text = text.replace("$", "");
     }
 
+    text = text.trim();
+
+    // without any ending punctuation, the voice tends to end abruptly instead of finishing its sentence naturally
+    if (text && !/[.?!,:;]\)?$/.test(text)) {
+        text += ".";
+    }
+
     return text;
 }
 

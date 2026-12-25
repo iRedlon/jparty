@@ -179,7 +179,8 @@ export function recursiveReadCategoryName(sessionName: string) {
     if (session.readingCategoryIndex >= currentRound.settings.numCategories) {
         session.resetClueSelection();
         session.promptClueSelection(true);
-        playVoiceLine(sessionName, VoiceLineType.PromptClueSelection);
+
+        playVoiceLine(sessionName, VoiceLineType.ClueSelectorChanged);
         emitStateUpdate(sessionName);
         return;
     }

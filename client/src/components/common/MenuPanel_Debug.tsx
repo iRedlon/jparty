@@ -17,7 +17,7 @@ import { useContext } from "react";
 
 import { LayoutContext } from "./Layout";
 import { getClientID } from "../../misc/client-utils";
-import { DebugCommand, handleDebugCommand } from "../../misc/debug-command";
+import { DebugCommand, handleDebugCommand, MAX_NUM_PLACEHOLDER_PLAYERS } from "../../misc/debug-command";
 import { socket } from "../../misc/socket";
 
 export function DebugSessionStateSelect(sessionState: SessionState) {
@@ -131,6 +131,32 @@ export default function MenuPanel_Debug({
                   >
                     Populate placeholder data
                   </Button>
+
+                  <Box>
+                    <Text fontSize="sm" color={muted} mb={2}>
+                      Number of players
+                    </Text>
+                    <Select
+                      id={"debug-num-players-select"}
+                      value={Object.keys(context.sessionPlayers).length}
+                      borderRadius="lg"
+                      onChange={(e) =>
+                        handleDebugCommand(
+                          DebugCommand.UpdateNumPlayers,
+                          parseInt(e.target.value)
+                        )
+                      }
+                    >
+                      <option value={0} disabled>
+                        0
+                      </option>
+                      {Array.from({ length: MAX_NUM_PLACEHOLDER_PLAYERS }, (_, index) => (
+                        <option key={index + 1} value={index + 1}>
+                          {index + 1}
+                        </option>
+                      ))}
+                    </Select>
+                  </Box>
 
                   <Box>
                     <Text fontSize="sm" color={muted} mb={2}>
