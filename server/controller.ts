@@ -6,11 +6,10 @@ import { createServer } from "http";
 import { CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket } from "jparty-shared";
 import path from "path";
 import { Server, Socket } from "socket.io";
-import { fileURLToPath } from "url";
 
 import { handleSubmitFeedback } from "./api-requests/feedback.js";
 import { sendVoiceAudio } from "./api-requests/tts.js";
-import { debugLog, LogCategory, LogVerbosity } from "./misc/log.js";
+import { debugLog, LogCategory, logError, LogVerbosity } from "./misc/log.js";
 import handleCheatEvent from "./session/handle-cheat-event.js";
 import handleHostEvent from "./session/handle-host-event.js";
 import handlePlayerEvent, { handlePlayerAction } from "./session/handle-player-event.js";
@@ -31,15 +30,15 @@ const port = process.env.PORT || 3000;
 app.use(compression());
 
 // serve react files from the client build folder
-let dirname = path.dirname(fileURLToPath(import.meta.url));
-const clientBuildPath = path.join(dirname, "../../client/build");
+const clientPath = path.resolve("client");
+const clientBuildPath = path.join(clientPath, "build");
 
 app.use("/assets", express.static(path.join(clientBuildPath, "assets"), { immutable: true, maxAge: "1y", index: false }));
 app.use(express.static(clientBuildPath));
 
 // serve the QA dashboard
 if (process.env.DEBUG_MODE) {
-    app.get("/qa", (_req, res) => res.sendFile(path.join(dirname, "../../client/qa-dashboard.html")));
+    app.get("/qa", (_req, res) => res.sendFile(path.join(clientPath, "qa-dashboard.html")));
 }
 
 app.get("/api/voice", sendVoiceAudio);
@@ -64,7 +63,7 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
             handleSubmitFeedback(socket, feedback);
         }
         catch (e) {
-            console.error(e);
+            logError(LogCategory.Email, "failed to handle feedback submission", e, (socket as any).sessionName);
         }
     });
 
@@ -93,7 +92,7 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 
         if (Object.values(CheatSocket).includes(event as CheatSocket)) {
             if (process.env.DEBUG_MODE) {
-                handleCheatEvent(socket, event as CheatSocket);
+                handleCheatEvent(socket, event as CheatSocket, ...args);
             }
 
             return;
@@ -115,29 +114,23 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 
 server.listen(port, () => debugLog(LogCategory.Server, `server is running at port: ${port}`, LogVerbosity.Normal));
 
-process.on("unhandledRejection", (error) => console.error(error));
+process.on("unhandledRejection", (error) => logError(LogCategory.Server, "unhandled rejection", error));
 
 ["SIGINT", "SIGTERM", "SIGQUIT", "uncaughtException"].forEach(signal => process.on(signal, (error) => {
-    if (error) {
-        console.error(error);
+    if (signal === "uncaughtException") {
+        logError(LogCategory.Server, "uncaught exception", error);
     }
 
-    debugLog(LogCategory.Server, `server is shutting down`, LogVerbosity.Normal);
+    debugLog(LogCategory.Server, `server is shutting down (${signal})`, LogVerbosity.Normal);
 
     // if the server is shutting down for any reason, log all of the sessions in progress so we can assess the damage (if any)
     if (process.env.NODE_ENV === "production") {
         try {
-            const sessionSnapshots = [...sessions.values()].map(session => ({
-                name: session.name,
-                state: session.state,
-                gameCount: session.gameCount,
-                players: Object.values(session.players).map(player => ({ name: player.name, score: player.score }))
-            }));
-
-            console.log(JSON.stringify(sessionSnapshots));
+            const sessionSnapshots = [...sessions.values()].map(session => session.getSnapshot());
+            debugLog(LogCategory.Server, `sessions in progress: ${JSON.stringify(sessionSnapshots)}`, LogVerbosity.Normal);
         }
         catch (e) {
-            console.error(e);
+            logError(LogCategory.Server, "failed to log the sessions in progress", e);
         }
     }
 

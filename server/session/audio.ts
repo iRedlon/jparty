@@ -125,6 +125,9 @@ function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineTy
                     voiceLine = getRandomChoiceNoRepeat(session.isFirstClueSelection() ?
                         FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES : PROMPT_CLUE_SELECTION_VOICE_LINES);
                 }
+                else {
+                    debugLog(LogCategory.Voice, "early out. the clue selector hasn't changed", LogVerbosity.Verbose);
+                }
             }
             break;
         case VoiceLineType.ClueSelectorChanged:
@@ -247,7 +250,6 @@ export function playVoiceLine(sessionName: string, type: VoiceLineType, delayMs:
 
     const voiceLine = buildVoiceLine(sessionName, session, type);
     if (!voiceLine) {
-        debugLog(LogCategory.Voice, "early out. no valid voice line", LogVerbosity.Verbose);
         return;
     }
 

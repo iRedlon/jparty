@@ -4,7 +4,7 @@ import { ClaimedLeaderboardSpot, LeaderboardPlayers, LeaderboardPlayerSchema, Le
 import { MongoClient } from "mongodb";
 
 import { TelemetryEvent, sendTelemetryEvent } from "../misc/telemetry";
-import { debugLog, LogCategory, LogVerbosity } from "../misc/log";
+import { debugLog, LogCategory, logError, LogVerbosity } from "../misc/log";
 
 const MONGO_LEADERBOARD_DB_NAME = "leaderboard";
 const MONGO_LEADERBOARD_STATS_COLLECTION_NAME = "stats";
@@ -41,7 +41,7 @@ export async function getLeaderboardPlayers(type: LeaderboardType) {
 
         return await leaderboard.find().sort({ score: -1 }).toArray();
     } catch (e) {
-        console.error(e);
+        logError(LogCategory.Leaderboard, `failed to get ${type} leaderboard players`, e);
     }
 }
 
@@ -58,7 +58,7 @@ export async function getLeaderboardStats(type: LeaderboardType): Promise<Leader
 
         return { gamesPlayed: statsSchema?.gamesPlayed || 0, moneyEarned: statsSchema?.moneyEarned || 0 };
     } catch (e) {
-        console.error(e);
+        logError(LogCategory.Leaderboard, `failed to get ${type} leaderboard stats`, e);
     }
 }
 
@@ -80,7 +80,7 @@ export async function recordLeaderboardGameStats(moneyEarned: number) {
 
             await stats.updateOne({ type: type }, { $inc: { gamesPlayed: 1, moneyEarned: moneyEarned } }, { upsert: true });
         } catch (e) {
-            console.error(e);
+            logError(LogCategory.Leaderboard, `failed to record ${type} leaderboard stats`, e);
         }
     }));
 }
@@ -158,7 +158,7 @@ async function updateLeaderboard(type: LeaderboardType, newLeaderboardPlayer: Le
 
         return leaderboardSpot;
     } catch (e) {
-        console.error(e);
+        logError(LogCategory.Leaderboard, `failed to update ${type} leaderboard`, e, sessionName);
     }
 }
 
@@ -178,7 +178,7 @@ async function clearLeaderboard(type: LeaderboardType) {
         const stats = db.collection(MONGO_LEADERBOARD_STATS_COLLECTION_NAME);
         await stats.updateOne({ type: type }, { $set: { gamesPlayed: 0, moneyEarned: 0 } }, { upsert: true });
     } catch (e) {
-        console.error(e);
+        logError(LogCategory.Leaderboard, `failed to clear ${type} leaderboard`, e);
     }
 }
 

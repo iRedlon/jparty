@@ -1,13 +1,13 @@
 
 import { Box, Button, Heading, Stack } from "@chakra-ui/react";
-import { AudioType, HostSocket, ServerSocket, SessionState } from "jparty-shared";
+import { AudioType, HostSocket, SessionState } from "jparty-shared";
 import { useContext } from "react";
 
 import HostScoreboard from "./HostScoreboard";
 import { LayoutContext } from "../common/Layout";
 import { emitLeaveSession } from "../common/MenuPanel_Settings";
 import { stopAudio } from "../../misc/audio";
-import { emitMockSocketEvent } from "../../misc/mock-socket";
+import { DebugCommand, handleDebugCommand } from "../../misc/debug-command";
 import { socket } from "../../misc/socket";
 
 import "../../style/components/HostGameOver.css";
@@ -19,8 +19,7 @@ export default function HostGameOver() {
         socket.emit(HostSocket.PlayAgain);
         stopAudio(AudioType.LongApplause);
 
-        // force this client back to the lobby (using the mock socket for this purpose is a little scuffed I admit)
-        emitMockSocketEvent(ServerSocket.UpdateSessionState, SessionState.Lobby);
+        handleDebugCommand(DebugCommand.UpdateSessionState, SessionState.Lobby);
     }
 
     return (

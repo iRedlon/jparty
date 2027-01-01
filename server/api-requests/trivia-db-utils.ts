@@ -7,7 +7,7 @@ import fs from "node:fs";
 import { gunzipSync, gzipSync } from "node:zlib";
 
 import { CATEGORY_COLLECTION_NAME, FINAL_CLUE_COLLECTION_NAME, TRIVIA_DB_NAME } from "./trivia-db";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log";
+import { debugLog, LogCategory, LogVerbosity } from "../misc/log";
 
 const J_ARCHIVE_BASE_URL = "https://j-archive.com";
 const J_ARCHIVE_USER_AGENT = "jparty-trivia-db-updater (jparty.io)";
@@ -65,7 +65,7 @@ async function fetchPage(url: string) {
         }
     }
 
-    throw new Error(formatDebugLog(`failed to fetch: ${url}. run the same command again to pick up where this left off`));
+    throw new Error(`failed to fetch: ${url}. run the same command again to pick up where this left off`);
 }
 
 // games don't change once they're archived, so each one only needs to be fetched once
@@ -231,7 +231,7 @@ async function scrapeGames(sinceYear: number) {
 
 async function updateTriviaDatabase(categories: TriviaCategorySchema[], finalClues: TriviaFinalClueSchema[]) {
     if (!process.env.MONGO_CONNECTION_STRING) {
-        throw new Error(formatDebugLog("can't update the trivia database without a mongo connection"));
+        throw new Error("can't update the trivia database without a mongo connection");
     }
 
     const db = new MongoClient(process.env.MONGO_CONNECTION_STRING).db(TRIVIA_DB_NAME);
@@ -267,7 +267,7 @@ async function updateTriviaDatabase(categories: TriviaCategorySchema[], finalClu
 async function runCli() {
     const sinceYear = parseInt(process.argv[2]);
     if (!sinceYear) {
-        throw new Error(formatDebugLog("missing the year to start scraping from"));
+        throw new Error("missing the year to start scraping from");
     }
 
     fs.mkdirSync(SAVED_GAMES_DIRECTORY, { recursive: true });

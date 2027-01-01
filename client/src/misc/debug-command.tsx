@@ -16,8 +16,7 @@ export enum DebugCommand {
     SelectClue,
     StartTimeout,
     ShowAnnouncement,
-    HideAnnouncement,
-    UpdateReadingCategoryIndex
+    HideAnnouncement
 }
 
 const PLACEHOLDER_PLAYER_NAMES = [
@@ -147,9 +146,5 @@ export function handleDebugCommand(command: DebugCommand, ...args: any[]) {
                 emitMockSocketEvent(HostServerSocket.PlayAudio, AudioType.LongApplause)
             }
             break;
-        case DebugCommand.UpdateReadingCategoryIndex:
-            {
-                emitMockSocketEvent(HostServerSocket.UpdateReadingCategoryIndex, args[0] || 0);
-            }
     }
 }

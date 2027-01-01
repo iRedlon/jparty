@@ -12,7 +12,10 @@
         "strict": true,
         "strictPropertyInitialization": false,
         "skipLibCheck": true,
-        "noUncheckedSideEffectImports": false,
-        "jsx": "react-jsx"
-    }
+        "noUncheckedSideEffectImports": false
+    },
+    "include": [
+        "server",
+        "shared"
+    ]
 }

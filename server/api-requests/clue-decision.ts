@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import { TriviaClue, TriviaClueDecision } from "jparty-shared";
 import OpenAI from "openai";
 
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { debugLog, LogCategory, logError, LogVerbosity } from "../misc/log.js";
 import { formatText, spellOutSymbols } from "../misc/text-utils.js";
 
 // everyone is staring at the host screen while we wait on this. allow one quick retry, but never let the whole process drag on
@@ -64,7 +64,7 @@ export function isSameAnswer(answer: string, otherAnswer: string) {
 }
 
 // players can reverse false positives/negatives manually, so always deal with unexpected situations by returning decision: incorrect
-export async function getClueDecision(clue: TriviaClue, response: string) {
+export async function getClueDecision(clue: TriviaClue, response: string, sessionName: string) {
     if (!response) {
         return TriviaClueDecision.Incorrect;
     }
@@ -81,12 +81,13 @@ export async function getClueDecision(clue: TriviaClue, response: string) {
             return TriviaClueDecision.NeedsMoreDetail;
         }
         else if (response === "error") {
-            throw new Error(formatDebugLog("triggered intentionally for testing. simulated an unexpected error"));
+            throw new Error("triggered intentionally for testing. simulated an unexpected error");
         }
     }
 
     // short circuit if the response is clearly the correct answer, so that nobody has to wait for a decision
     if (isExactAnswer(clue.answer, response)) {
+        debugLog(LogCategory.ClueDecision, `"${response}" matches the correct answer "${clue.answer}", no request needed`, LogVerbosity.Verbose);
         return TriviaClueDecision.Correct;
     }
 
@@ -111,7 +112,7 @@ export async function getClueDecision(clue: TriviaClue, response: string) {
     }
     catch (e) {
         // a failed or timed out request shouldn't interrupt the game. rule the response incorrect and let reversal votes make it right if need be
-        console.error(e);
+        logError(LogCategory.ClueDecision, "clue decision request failed. ruling the response incorrect", e, sessionName);
         return TriviaClueDecision.Incorrect;
     }
 
@@ -129,8 +130,7 @@ export async function getClueDecision(clue: TriviaClue, response: string) {
         decision = TriviaClueDecision.Correct;
     }
 
-    debugLog(LogCategory.ClueDecision, `request: ${decisionRequest}`, LogVerbosity.Verbose);
-    debugLog(LogCategory.ClueDecision, `decision: ${decision}`, LogVerbosity.Verbose);
+    debugLog(LogCategory.ClueDecision, `decision: ${decision}, request: ${decisionRequest}`, LogVerbosity.Verbose);
 
     return decision;
 }

@@ -8,7 +8,7 @@ import {
 
 import { isSameAnswer, normalizeAnswer } from "./clue-decision.js";
 import { getRandomCategorySchema, getRandomFinalClueSchema } from "./trivia-db.js";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { getCategoryRule } from "../misc/intro-utils.js";
 import { getQuotedCategoryTexts } from "../misc/text-utils.js";
 
@@ -16,7 +16,7 @@ const GAME_GENERATION_TIMEOUT_DURATION_MS = 10000;
 
 function checkGameGenerationTimeout(deadlineMs: number) {
     if (Date.now() > deadlineMs) {
-        throw new Error(formatDebugLog("the game generation process timed out"));
+        throw new Error("the game generation process timed out");
     }
 }
 
@@ -252,21 +252,20 @@ function addClueBonuses(triviaGame: TriviaGame) {
 }
 
 export async function generateTriviaGame(gameSettings: TriviaGameSettings) {
-
-    debugLog(LogCategory.TriviaDatabase, `started generating trivia game`, LogVerbosity.Normal);
+    const startTimeMs = Date.now();
 
     let triviaGame = new TriviaGame(gameSettings, []);
 
     // terminate this game generation attempt if it takes too long
-    const deadlineMs = Date.now() + GAME_GENERATION_TIMEOUT_DURATION_MS;
+    const deadlineMs = startTimeMs + GAME_GENERATION_TIMEOUT_DURATION_MS;
 
     const usedCategoryNames = new Set<string>();
     triviaGame.rounds = await Promise.all(gameSettings.roundSettings.map(roundSettings => generateTriviaRound(gameSettings, roundSettings, usedCategoryNames, deadlineMs)));
 
-    debugLog(LogCategory.TriviaDatabase, `finished generating trivia game`, LogVerbosity.Normal);
-    debugLog(LogCategory.TriviaDatabase, triviaGame, LogVerbosity.VeryVerbose);
-
     addClueBonuses(triviaGame);
+
+    debugLog(LogCategory.TriviaDatabase, `generated trivia game in ${Date.now() - startTimeMs}ms`, LogVerbosity.Verbose);
+    debugLog(LogCategory.TriviaDatabase, triviaGame, LogVerbosity.VeryVerbose);
 
     return triviaGame;
 }

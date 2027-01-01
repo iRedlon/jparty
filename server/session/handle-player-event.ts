@@ -15,7 +15,7 @@ import {
     startPositionChangeAnimation, startTimeout, stopTimeout, updateLeaderboard
 } from "./session-utils.js";
 import { io } from "../controller.js";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatText, validatePlayerName } from "../misc/text-utils.js";
 
 // used any time we want to make sure a voice line waits for the end of a sound effect before starting
@@ -148,6 +148,8 @@ async function handleStartGame(socket: Socket, sessionName: string) {
 
     session.gameStartTimeMs = Date.now();
     session.gameCount++;
+
+    debugLog(LogCategory.Session, `started game #${session.gameCount} with ${session.getConnectedPlayerIDs().length} player(s) in session: ${sessionName}`, LogVerbosity.Normal);
 
     sendTelemetryEvent(TelemetryEvent.GameStarted, sessionName, {
         num_players: session.getConnectedPlayerIDs().length,
@@ -391,7 +393,7 @@ function handleSelectClue(socket: Socket, sessionName: string, categoryIndex: nu
     return true;
 }
 
-function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: number, clueIndex: number) {
+export function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: number, clueIndex: number) {
     let session = getSession(sessionName);
     if (!session) {
         return;
@@ -727,10 +729,10 @@ async function recursiveRevealClueDecision(sessionName: string, showCorrectAnswe
 
     const responderID = session.findUndecidedResponderID();
 
-    debugLog(LogCategory.ClueDecision, `found undecided responder ID: ${responderID}`, LogVerbosity.Verbose);
+    debugLog(LogCategory.ClueDecision, `found undecided responder ID: ${responderID}`, LogVerbosity.VeryVerbose);
 
     if (!responderID) {
-        debugLog(LogCategory.ClueDecision, `done revealing clue decisions`, LogVerbosity.Verbose);
+        debugLog(LogCategory.ClueDecision, `done revealing clue decisions`, LogVerbosity.VeryVerbose);
 
         if (session.currentResponderIDs.length || session.getCurrentClue()?.isAllPlayClue()) {
             finishRevealClueDecision(sessionName, showCorrectAnswer);
@@ -802,7 +804,7 @@ async function recursiveRevealClueDecision(sessionName: string, showCorrectAnswe
         }
     }
 
-    debugLog(LogCategory.ClueDecision, `got clue decision: ${decision}. display correct answer?: ${showCorrectAnswer}`, LogVerbosity.Verbose);
+    debugLog(LogCategory.ClueDecision, `revealing clue decision: ${decision}. display correct answer?: ${showCorrectAnswer}`, LogVerbosity.VeryVerbose);
 
     startTimeout(sessionName, SessionTimeoutType.ReadingClueDecision, () => recursiveRevealClueDecision(sessionName, showCorrectAnswer));
 }
@@ -855,13 +857,13 @@ function finishRevealClueDecision(sessionName: string, showCorrectAnswer: boolea
         }
     }
     else {
-        throw new Error(formatDebugLog(`failed to finish revealing clue decision. all play?: ${session.getCurrentClue()?.isAllPlayClue()}, display correct answer?: ${showCorrectAnswer}`));
+        throw new Error(`failed to finish revealing clue decision. all play?: ${session.getCurrentClue()?.isAllPlayClue()}, display correct answer?: ${showCorrectAnswer}`);
     }
 
     emitStateUpdate(sessionName);
 }
 
-async function finishRound(sessionName: string) {
+export async function finishRound(sessionName: string) {
     let session = getSession(sessionName);
     if (!session) {
         return;
@@ -885,6 +887,8 @@ async function finishRound(sessionName: string) {
 
     if (session.state === SessionState.GameOver) {
         announcement = SessionAnnouncement.GameOver;
+
+        debugLog(LogCategory.Session, `finished game #${session.gameCount} after ${session.getGameDurationSec()} seconds in session: ${sessionName}`, LogVerbosity.Normal);
 
         sendTelemetryEvent(TelemetryEvent.GameFinished, sessionName, {
             num_players: session.getConnectedPlayerIDs().length,

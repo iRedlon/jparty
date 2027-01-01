@@ -1,6 +1,5 @@
 
 import { AttemptReconnectResult, SessionPlayers, SessionState, SocketID } from "./session-constants";
-import { TriviaCategory } from "./trivia-game";
 
 // events whose names are specifically reserved by socket.io or built-in JS
 export enum ReservedEvent {
@@ -131,17 +130,11 @@ export enum CheatSocket {
     SkipToRound2 = "cheat_skip_to_round_2",
     SkipToEndOfRound2 = "cheat_skip_to_end_of_round_2",
     SkipToRound3 = "cheat_skip_to_round_3",
+    SkipToGameOver = "cheat_skip_to_game_over",
+    StartWagerClue = "cheat_start_wager_clue",
     SkipTimeout = "cheat_skip_timeout"
 }
 
-export enum FeedbackType {
-    Bug,
-    TriviaData,
-    Suggestion
-}
-
 export interface Feedback {
-    type: FeedbackType,
-    message: string,
-    category?: TriviaCategory
+    message: string
 }

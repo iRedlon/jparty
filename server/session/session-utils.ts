@@ -12,7 +12,7 @@ import { getClientPlayers, getClientTriviaClue, getClientTriviaRound } from "./c
 import { Session } from "./session.js";
 import { addNewLeaderboardPlayer, getLeaderboardPlayers, getLeaderboardStats, recordLeaderboardGameStats } from "../api-requests/leaderboard-db.js";
 import { io } from "../controller.js";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { debugLog, LogCategory, logError, LogVerbosity } from "../misc/log.js";
 
 // don't let "the man" convince you that 1000 and 60 are magic numbers
 const SESSION_EXPIRATION_PERIOD_MS = 10 * 60 * 1000;
@@ -48,6 +48,8 @@ export function createSession(sessionName: string, hostID: string, clientID: str
         session.voiceType = VoiceType.ClassicMasculine;
     }
 
+    debugLog(LogCategory.Session, `created session: ${sessionName}`, LogVerbosity.Normal);
+
     return session;
 }
 
@@ -68,6 +70,8 @@ export function deleteSession(sessionName: string) {
 
     session.endGame();
     sessions.delete(sessionName);
+
+    debugLog(LogCategory.Session, `deleted session: ${sessionName} after ${session.getSessionDurationSec()} seconds and ${session.gameCount} game(s)`, LogVerbosity.Normal);
 }
 
 // whether connecting for the first time or re-connecting, update this client with all the game state it needs
@@ -145,7 +149,7 @@ export function joinSessionAsHost(socket: Socket, sessionName: string) {
         socket.emit(HostServerSocket.UpdateNumSubmittedResponders, numSubmittedResponders, numResponders);
     }
 
-    debugLog(LogCategory.ClientConnection, `host socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.VeryVerbose);
+    debugLog(LogCategory.ClientConnection, `host socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.Verbose);
 }
 
 export function joinSessionAsPlayer(socket: Socket, sessionName: string) {
@@ -173,7 +177,7 @@ export function joinSessionAsPlayer(socket: Socket, sessionName: string) {
     // this player's socket ID may have changed, so everyone else needs to hear about it too
     emitStateUpdate(session.name);
 
-    debugLog(LogCategory.ClientConnection, `player socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.VeryVerbose);
+    debugLog(LogCategory.ClientConnection, `player socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.Verbose);
 }
 
 export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
@@ -208,7 +212,7 @@ export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
             session.disconnectHost(socket.id);
         }
 
-        debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}) disconnected from session: ${session.name}`, LogVerbosity.VeryVerbose);
+        debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}) disconnected from session: ${session.name}`, LogVerbosity.Verbose);
     }
     catch (e) {
         emitServerError(e, socket, sessionName);
@@ -261,7 +265,7 @@ export function handleAttemptReconnect(socket: Socket, sessionName: string, clie
 
     try {
         const result = attemptReconnectInternal(socket, sessionName, clientID);
-        debugLog(LogCategory.ClientConnection, `finished reconnection attempt with result: ${AttemptReconnectResult[result]}`, LogVerbosity.VeryVerbose);
+        debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}) finished reconnecting to session: ${sessionName} with result: ${AttemptReconnectResult[result]}`, LogVerbosity.Verbose);
         callback(result);
     }
     catch (e) {
@@ -359,7 +363,7 @@ export async function updateLeaderboard(sessionName: string) {
         }
     }
 
-    const updatePromise = Promise.all([recordLeaderboardGameStats(moneyEarned), addLeaderboardPlayers()]).catch(e => console.error(e));
+    const updatePromise = Promise.all([recordLeaderboardGameStats(moneyEarned), addLeaderboardPlayers()]).catch(e => logError(LogCategory.Leaderboard, "failed to update leaderboards", e, sessionName));
 
     let timeout;
     await Promise.race([updatePromise, new Promise(resolve => timeout = setTimeout(resolve, MAX_LEADERBOARD_UPDATE_WAIT_MS))]);
@@ -731,7 +735,7 @@ export function runWithErrorHandling<T>(callback: () => T, socket?: Socket, sess
             emitServerError(e, socket, sessionName);
         }
         catch (recoveryError) {
-            console.error(recoveryError);
+            logError(LogCategory.Session, "failed to recover from an error", recoveryError, sessionName);
         }
     }
 
@@ -749,13 +753,13 @@ export function runWithErrorHandling<T>(callback: () => T, socket?: Socket, sess
 }
 
 export function emitServerError(error: any, socket?: Socket, sessionName?: string) {
-    console.error(error);
+    sessionName = sessionName || (socket as any)?.sessionName as string;
+
+    logError(LogCategory.Session, "caught an error", error, sessionName);
 
     if (socket) {
         socket.emit(ServerSocket.Message, new ServerSocketMessage((error as Error).message, true));
     }
-
-    sessionName = sessionName || (socket as any)?.sessionName as string;
 
     let session = getSession(sessionName);
     if (!session) {
@@ -763,8 +767,7 @@ export function emitServerError(error: any, socket?: Socket, sessionName?: strin
     }
 
     if (process.env.NODE_ENV === "production") {
-        console.log(formatDebugLog(`error was caught in session: ${sessionName}`));
-        console.log(session);
+        debugLog(LogCategory.Session, `session at the time of the error: ${JSON.stringify(session.getSnapshot())}`, LogVerbosity.Normal);
     }
 
     io.to(Object.keys(session.hosts)).emit(ServerSocket.Message, new ServerSocketMessage((error as Error).message, true));
@@ -780,7 +783,7 @@ export function emitServerError(error: any, socket?: Socket, sessionName?: strin
                 playVoiceLine(sessionName, VoiceLineType.ClueSelectorChanged);
             }
             catch (e) {
-                console.error(e);
+                logError(LogCategory.Voice, "failed to play a voice line while recovering from an error", e, sessionName);
             }
         }
     }

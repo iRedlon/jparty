@@ -1,5 +1,5 @@
 
-import { debugLog, LogCategory, LogVerbosity } from "./log.js";
+import { debugLog, LogCategory, logError, LogVerbosity } from "./log.js";
 
 export enum TelemetryEvent {
     GameStarted = "game_started",
@@ -55,5 +55,5 @@ function sendEvent(event: TelemetryEvent, sessionName: string, userID: string, p
     debugLog(LogCategory.Telemetry, `sending telemetry event: ${event}`, LogVerbosity.Verbose);
     debugLog(LogCategory.Telemetry, body, LogVerbosity.VeryVerbose);
 
-    fetch(`${GA_ENDPOINT}?measurement_id=${measurementID}&api_secret=${apiSecret}`, { method: "POST", body }).catch(e => console.error(e));
+    fetch(`${GA_ENDPOINT}?measurement_id=${measurementID}&api_secret=${apiSecret}`, { method: "POST", body }).catch(e => logError(LogCategory.Telemetry, `failed to send telemetry event: ${event}`, e, sessionName));
 }

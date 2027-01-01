@@ -3,7 +3,7 @@ import { Feedback, getDateStamp, ServerSocket, ServerSocketMessage } from "jpart
 import nodemailer from "nodemailer";
 import { Socket } from "socket.io";
 
-import { debugLog, LogCategory, LogVerbosity } from "../misc/log";
+import { debugLog, LogCategory, logError, LogVerbosity } from "../misc/log";
 import { getSession } from "../session/session-utils";
 
 let mailConfig = {
@@ -51,8 +51,9 @@ export function handleSubmitFeedback(socket: Socket, feedback: Feedback) {
 
     const session = getSession((socket as any).sessionName);
     if (session) {
-        const sessionDump = JSON.stringify(session, (key, value) => (key === "timeoutInfo") ? undefined : value);
-        message += `<br><br><b>SESSION DUMP</b><br><br>${escapeHtml(sessionDump)}`;
+        const senderName = session.players[socket.id]?.name || "host";
+        message += `<br><br><b>FROM</b><br><br>${escapeHtml(senderName)}`;
+        message += `<br><br><b>SESSION</b><pre>${escapeHtml(JSON.stringify(session.getSnapshot(), null, 2))}</pre>`;
     }
 
     const mailOptions = {
@@ -64,7 +65,7 @@ export function handleSubmitFeedback(socket: Socket, feedback: Feedback) {
 
     transporter.sendMail(mailOptions, (error) => {
         if (error) {
-            console.error(error);
+            logError(LogCategory.Email, "failed to send feedback email", error, session?.name);
         } else {
             socket.emit(ServerSocket.Message, new ServerSocketMessage(`Your feedback was submitted successfully. Thank you!`));
             debugLog(LogCategory.Email, `feedback was submitted successfully`, LogVerbosity.Normal);

@@ -60,7 +60,8 @@ Environment variables are set by a .env file at the roots of the server and clie
 - The client timer UI stays hidden until the window's open instant, so the countdown appears simultaneously on every screen already showing the full duration
 
 ## _[Logging](../server/misc/log.ts)_
-- All server logging flows through a single custom function: "debugLog". This is so that each log can be labelled by the system its a part of (i.e. connection, clue decision, game generation) and can be chosen to be logged or not depending on the current log level (which is ultimately set by an environment variable: LOG_LEVEL)
+- All server logging flows through two custom functions: "debugLog" and "logError". This is so that each log can be labelled by the system its a part of (i.e. connection, clue decision, game generation)
+- A debugLog can be chosen to be logged or not depending on the current log level (which is ultimately set by an environment variable: LOG_LEVEL). Errors are always logged
 
 ## _[Telemetry](../server/misc/telemetry.ts)_
 - Custom game events are sent server-side to a separate Google Analytics property using the Measurement Protocol
@@ -73,7 +74,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 - jparty has its own database for trivia clues. It holds two collections: "categories" (organized as categories -> airings -> clues) and "final-clues" (a flat collection of final jeopardy clues). An airing is one appearance of a category on the show
 - For example: within "categories" we have one called "Solar System". Within "Solar System" we have an array of airings, and each airing has its own clues including one of difficulty=1 (easiest) which is "The Earth orbits around this star". A category in a game can mix clues from airings that share a subtype, but an airing with an intro or a quotation gimmick is always played on its own
 - `TRIVIA_DB_NAME` chooses which database all of this reads and writes, so an environment can be pointed at a copy of the data (i.e. "trivia-staging") without any code change. It defaults to "trivia"
-- Clues are scraped from j-archive.com by [trivia-db-utils.ts](../server/api-requests/trivia-db-utils.ts). `npm run update-trivia-db` adds any new games. Every game page is saved to "j-archive-pages", so an interrupted run picks up where it left off. Nothing is written to the database without `--write`
+- Clues are scraped from j-archive.com by [trivia-db-utils.ts](../server/api-requests/trivia-db-utils.ts). `npm run update-trivia-db` saves any new games to a preview file, and `npm run update-trivia-db-write` adds them to the database. Every game page is saved to "j-archive-pages", so an interrupted run picks up where it left off
 - Clues that can't be played without seeing or hearing something are marked as `media` and never used in a game. An airing can also have a "subtype": an enum value representing the category's subject matter. The scraper doesn't set it, and an airing without one is never mixed with others
 
 ## _Buzz Tossup_
@@ -96,15 +97,17 @@ Environment variables are set by a .env file at the roots of the server and clie
 - Test #6: `{"clue":"He wrote about a castaway in 1719","correctAnswer":"Daniel Defoe","response":"Robinson Crusoe's author"}` should be `incorrect`
 
 ## _Debug Mode_
-- An offline client (not connected to a web socket) will always start up in debug mode. In order to run both the server and client in debug mode, the DEBUG_MODE environment variable must be set on the server (it will be set when using the "npm run debug" script on server)
+- An offline client (not connected to a web socket) will always start up in debug mode. In order to run both the server and client in debug mode, the DEBUG_MODE environment variable must be set on the server (it will be set when using the "npm run debug" or "npm run watch" scripts on server)
 - Debug mode enables a few tools and shortcuts for ease of testing, including these on client:
-  - Debug panel in settings menu allowing you to use debug commands
-  - Click clues on HostBoard to select them
-  - Click the category name on HostClue to return to board
+  - Debug panel in settings menu showing this client's socket ID and client ID
+  - (offline only) Debug commands in the debug panel, i.e. populate placeholder data, change the session state
+  - (offline only) Click clues on HostBoard to select them
+  - (offline only) Click the category name on HostClue to return to board
 - And these on server:
   - Enables debug logging which includes some extra info like the position of clue bonuses, outgoing API requests, etc.
-  - Forced clue decisions by responding with the desired response. A response may be "correct", "incorrect", or "detail"
-  - Serves the QA dashboard at /qa: a tool that runs a host screen and any number of auto-joined players together in a single tab (see [client/qa-dashboard.html](../client/qa-dashboard.html) and [qa-dashboard](../client/src/misc/qa-dashboard.ts)). It comes with a few useful cheats e.g. add/subtract money, skip to a certain round
+  - Forced clue decisions by responding with the desired response. A response may be "correct", "incorrect", or "detail". Responding with "error" simulates an unexpected server error
+  - Uses a fake leaderboard that only exists in memory, so the real one is never affected by a test game
+  - Serves the QA dashboard at /qa: a tool that runs a host screen and any number of auto-joined players together in a single tab (see [client/qa-dashboard.html](../client/qa-dashboard.html) and [qa-dashboard](../client/src/misc/qa-dashboard.ts)). It comes with a few useful cheats e.g. add/subtract money, skip to a certain round, start a wager clue, simulate lag or a lost connection
 
 ## _[Host Voice](../client/src/misc/audio.ts)_
 - Voice lines are spoken aloud by the host computer throughout the game. Most importantly, this voice reads out the clues but also filler lines like "correct" or "that's a bonus, you get to wager, etc."

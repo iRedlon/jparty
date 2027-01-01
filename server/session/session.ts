@@ -26,8 +26,6 @@ export class TimeoutInfo {
         this.callback = callback;
         this.durationMs = durationMs;
 
-        debugLog(LogCategory.Timeout, `(${this.getDisplayName()}) was constructed`, LogVerbosity.VeryVerbose);
-
         this.startTimeout();
     }
 
@@ -40,8 +38,7 @@ export class TimeoutInfo {
     }
 
     startTimeout() {
-        debugLog(LogCategory.Timeout, `(${this.getDisplayName()}) has started`, LogVerbosity.VeryVerbose);
-        debugLog(LogCategory.Timeout, `--------------------------------------`, LogVerbosity.VeryVerbose);
+        debugLog(LogCategory.Timeout, `start timeout: ${this.getDisplayName()} (${this.durationMs}ms)`, LogVerbosity.VeryVerbose);
 
         this.timeout = setTimeout(() => this.callback(), this.durationMs);
         this.resetEndTimeMs();
@@ -803,7 +800,6 @@ export class Session {
     }
 
     startTimeout(timeoutType: SessionTimeoutType, callback: Function) {
-        debugLog(LogCategory.Timeout, `start timeout: ${SessionTimeoutType[timeoutType]}`, LogVerbosity.VeryVerbose);
         this.stopTimeout(timeoutType);
         this.timeoutInfo[timeoutType] = new TimeoutInfo(timeoutType, callback, this.getTimeoutDurationMs(timeoutType));
     }
@@ -811,7 +807,7 @@ export class Session {
     stopTimeout(timeoutType: SessionTimeoutType) {
         let timeoutInfo = this.timeoutInfo[timeoutType];
         if (timeoutInfo) {
-            debugLog(LogCategory.Timeout, `stop timeout: ${SessionTimeoutType[timeoutType]}`, LogVerbosity.VeryVerbose);
+            debugLog(LogCategory.Timeout, `stop timeout: ${timeoutInfo.getDisplayName()}`, LogVerbosity.VeryVerbose);
             clearTimeout(timeoutInfo.timeout);
             delete this.timeoutInfo[timeoutType];
         }
@@ -1012,6 +1008,39 @@ export class Session {
 
     getGameDurationSec() {
         return Math.round((Date.now() - this.gameStartTimeMs) / 1000);
+    }
+
+    // a summary of this session that's small enough to log
+    getSnapshot() {
+        const clue = this.getCurrentClue();
+
+        return {
+            name: this.name,
+            state: SessionState[this.state],
+            roundIndex: this.roundIndex,
+            gameCount: this.gameCount,
+            category: this.getCurrentCategory()?.name,
+            clue: clue && { question: clue.question, answer: clue.answer, bonus: TriviaClueBonus[clue.bonus] },
+            players: Object.values(this.players).map(player => {
+                const decisionInfo = player.clueDecisionInfo;
+
+                return {
+                    name: player.name,
+                    score: player.score,
+                    connected: player.connected,
+                    state: PlayerState[player.state],
+                    response: player.responses[PlayerResponseType.Clue],
+                    wager: player.responses[PlayerResponseType.Wager],
+                    lastDecision: decisionInfo && {
+                        question: decisionInfo.clue.question,
+                        answer: decisionInfo.clue.answer,
+                        response: decisionInfo.response,
+                        decision: decisionInfo.decision,
+                        isReversal: decisionInfo.isReversal
+                    }
+                };
+            })
+        };
     }
 
     endGame() {
@@ -1464,7 +1493,7 @@ export class Session {
 
         const clueResponse = responder.responses[PlayerResponseType.Clue];
 
-        decision = await getClueDecision(currentClue, clueResponse);
+        decision = await getClueDecision(currentClue, clueResponse, this.name);
 
         const decisionDelayMs = minRevealTimeMs - Date.now();
         if (decisionDelayMs > 0) {

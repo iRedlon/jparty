@@ -4,7 +4,7 @@ import { TriviaCategorySchema, TriviaClueDifficulty, TriviaFinalClueSchema } fro
 import { MongoClient } from "mongodb";
 
 import { getTestCategorySchema, getTestFinalClueSchema } from "./test-trivia-data";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log";
+import { debugLog, LogCategory, logError, LogVerbosity } from "../misc/log";
 
 dotenv.config({ quiet: true });
 
@@ -50,7 +50,7 @@ function getCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCl
 
             findCandidateCategoryIDs(minYear, maxYear, minRequiredCluesPerDifficulty)
                 .then(ids => { cachedEntry.idsPromise = Promise.resolve(ids); })
-                .catch(e => console.error(e));
+                .catch(e => logError(LogCategory.TriviaDatabase, "failed to refresh the category cache", e));
         }
 
         return cachedEntry.idsPromise;
@@ -149,7 +149,7 @@ export async function getRandomCategorySchema(minYear: number, maxYear: number, 
         return categorySchema;
     }
 
-    throw new Error(formatDebugLog("couldn't generate a category with those settings"));
+    throw new Error("couldn't generate a category with those settings");
 }
 
 export async function getRandomFinalClueSchema(minYear: number, maxYear: number) {
