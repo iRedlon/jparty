@@ -48,7 +48,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 - When a client reconnects, its newest connection always takes over from the old one. Players keep their responsibilities (like selecting a clue) through brief disconnects
 
 ## _Player Actions_
-- Any tap that a player expects something to happen in response to (starting the game, saving a signature, selecting a clue, buzzing, submitting, voting) should be sent with [emitAction](../client/src/misc/socket.ts). It resends the action until the server confirms it, even across a reconnect. The server only handles each action once
+- Any tap that a player expects something to happen in response to (starting the game, drawing a signature, selecting a clue, buzzing, submitting, voting) should be sent with [emitAction](../client/src/misc/socket.ts). It resends the action until the server confirms it, even across a reconnect. The server only handles each action once
 - The client should always react to these taps immediately, and undo that reaction if the server rejects the action
 
 ## _Scheduled Action Windows_
