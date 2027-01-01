@@ -1,11 +1,11 @@
 
 import { Box, Button, Heading, Input } from "@chakra-ui/react";
-import { HostSocket, PlayerSocket } from "jparty-shared";
+import { PlayerSocket } from "jparty-shared";
 import { useContext, useEffect, useRef, useState } from "react";
 import { isMobile } from "react-device-detect";
 
 import { LayoutContext } from "../common/Layout";
-import { emitLeaveSession } from "../common/MenuPanel_Settings";
+import { switchToHost } from "../common/MenuPanel_Settings";
 import { getClientID, joinSessionName } from "../../misc/client-utils";
 import { isQAPlayer, qaPlayerName, qaSessionName } from "../../misc/qa-dashboard";
 import { socket } from "../../misc/socket";
@@ -39,13 +39,6 @@ export default function PlayerLobby() {
         });
     }
 
-    const switchToHost = () => {
-        context.setIsPlayer(false);
-        localStorage.removeItem(LocalStorageKey.IsPlayer);
-        emitLeaveSession(true);
-        socket.emit(HostSocket.Connect, getClientID());
-    }
-
     return (
         <Box className={"mobile-box"} padding={"1em"}>
             <Heading fontSize={"3em"} className={"logo-text"}>jparty!</Heading>
@@ -64,7 +57,7 @@ export default function PlayerLobby() {
                 !isMobile && (
                     <Box>
                         or, use your computer to host instead:<br />
-                        <Button onClick={switchToHost} colorScheme={"blue"} marginTop={"0.25em"}>switch to host</Button>
+                        <Button onClick={() => switchToHost(context.setIsPlayer)} colorScheme={"blue"} marginTop={"0.25em"}>switch to host</Button>
                     </Box>
                 )
             }

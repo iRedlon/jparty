@@ -1,5 +1,5 @@
 
-import { Box, Button, Heading, Stack } from "@chakra-ui/react";
+import { Box, Button, Heading, Stack, Text } from "@chakra-ui/react";
 import { Player, PlayerSocket } from "jparty-shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HexColorPicker } from "react-colorful";
@@ -28,6 +28,7 @@ export default function PlayerSignature({ player, setIsEditingSignature }: Playe
     const [color, setColor] = useState("black");
     const [canUpdate, setCanUpdate] = useState(false);
     const [isColorPickerOpen, setIsColorPickerOpen] = useState(false);
+    const [isConfirmingLeave, setIsConfirmingLeave] = useState(false);
 
     const close = useCallback(() => setIsColorPickerOpen(false), []);
     useClickOutside(colorPickerRef, close);
@@ -82,9 +83,20 @@ export default function PlayerSignature({ player, setIsEditingSignature }: Playe
     return (
         <Box className={"mobile-box"} padding={"1em"}>
             <Heading className={"logo-text"} fontSize={"3em"}>jparty!</Heading>
-            <Button onClick={() => setIsEditingSignature(false)} size={"sm"} margin={"0.5em"}>
-                back to scoreboard
-            </Button>
+            {!isConfirmingLeave &&
+                <Button onClick={() => canUpdate ? setIsConfirmingLeave(true) : setIsEditingSignature(false)} size={"sm"} margin={"0.5em"}>
+                    back to scoreboard
+                </Button>}
+
+            {isConfirmingLeave && (
+                <Box className={"child-box"} padding={"0.5em"} margin={"0.5em"}>
+                    <Text>are you sure? your signature changes will be lost</Text>
+                    <Stack direction={"row"} justifyContent={"center"}>
+                        <Button onClick={() => setIsEditingSignature(false)} size={"sm"} margin={"0.5em"} colorScheme={"red"}>yes, go back</Button>
+                        <Button onClick={() => setIsConfirmingLeave(false)} size={"sm"} margin={"0.5em"}>cancel</Button>
+                    </Stack>
+                </Box>
+            )}
 
             <Box className={"child-box"} height={"15em"} width={"15em"} marginLeft={"auto"} marginRight={"auto"} marginTop={"1em"}>
                 <ReactSketchCanvas

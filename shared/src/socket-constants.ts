@@ -38,9 +38,8 @@ export interface SessionUpdate {
     players: SessionPlayers
 }
 
-// signatures are keyed by the public ID of the player who drew them
-export type SignatureVersions = Record<string, number>;
-export type Signatures = Record<string, { version: number, imageBase64: string }>;
+// signature images are keyed by the public ID of the player who drew them
+export type Signatures = Record<string, string>;
 
 export enum ActionResult {
     Accepted,
@@ -101,6 +100,7 @@ export enum PlayerSocket {
     Connect = "player_connect",
     LeaveSession = "player_leave_session",
     UpdateSignature = "player_update_signature",
+    GenerateGamePreview = "player_generate_game_preview",
     StartGame = "player_start_game",
     SelectClue = "player_select_clue",
     Buzz = "player_buzz",

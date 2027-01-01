@@ -136,6 +136,8 @@ export class Session {
         this.creationTimeMs = Date.now();
         this.gameStartTimeMs = 0;
         this.gameCount = 0;
+        this.triviaGameSettingsPreset = TriviaGameSettingsPreset.Normal;
+        this.triviaGameSettings = getPresetGameSettings(TriviaGameSettingsPreset.Normal);
         this.resetGame();
         this.voiceType = DEFAULT_MODERN_VOICE_TYPE;
         this.voiceSpeed = DEFAULT_VOICE_SPEED;
@@ -144,8 +146,6 @@ export class Session {
     resetGame() {
         this.lastUpdatedTimeMs = Date.now();
         this.state = SessionState.Lobby;
-        this.triviaGameSettingsPreset = TriviaGameSettingsPreset.Normal;
-        this.triviaGameSettings = getPresetGameSettings(TriviaGameSettingsPreset.Normal);
         this.triviaGame = undefined;
         this.pendingTriviaGame = undefined;
         this.sentTriviaRound = undefined;
@@ -290,7 +290,6 @@ export class Session {
 
         player.signatureImageBase64 = imageBase64;
         player.signatureCanvasPath = canvasPath;
-        player.signatureVersion = Date.now();
     }
 
     disconnectPlayer(playerID: SocketID) {
@@ -676,7 +675,6 @@ export class Session {
                 break;
             case SessionTimeoutType.ReadingClue:
                 {
-                    // this is either the clue question itself, or the short intro line that precedes an all wager clue
                     if (this.currentVoiceLine) {
                         durationMs = this.getCurrentVoiceLineDurationMs();
                     }
@@ -1027,6 +1025,7 @@ export class Session {
 
         // we haven't gotten to the first category yet, it needs to be introduced first
         this.readingCategoryIndex = -1;
+        this.clearPlayerClueDecisions();
         this.setPlayersIdle();
     }
 
@@ -1117,8 +1116,6 @@ export class Session {
     }
 
     selectClue(categoryIndex: number, clueIndex: number) {
-        this.clearPlayerClueDecisions();
-
         this.categoryIndex = categoryIndex;
         this.clueIndex = clueIndex;
 
@@ -1467,12 +1464,7 @@ export class Session {
 
         const clueResponse = responder.responses[PlayerResponseType.Clue];
 
-        try {
-            decision = await getClueDecision(currentClue, clueResponse);
-        }
-        catch (e) {
-            throw e;
-        }
+        decision = await getClueDecision(currentClue, clueResponse);
 
         const decisionDelayMs = minRevealTimeMs - Date.now();
         if (decisionDelayMs > 0) {
@@ -1574,7 +1566,11 @@ export class Session {
                 break;
         }
 
-        this.getCurrentClue()?.updateClueDecision(responder);
+        // we may have already moved on to another clue
+        const clueID = responder.clueDecisionInfo.clue.id;
+        const decidedClue = this.triviaGame?.rounds.flatMap(round => round.categories).flatMap(category => category.clues).find(clue => clue.id === clueID);
+
+        decidedClue?.updateClueDecision(responder);
         this.updatePlayerScore(responderID, clueValue, newDecision, clueValueModifier);
 
         return true;

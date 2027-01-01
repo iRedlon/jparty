@@ -69,14 +69,7 @@ async function generateTriviaCategory(gameSettings: TriviaGameSettings, roundSet
 
     const clueDifficultyOrder = rollClueDifficultyOrder(gameSettings, roundSettings);
 
-    let categorySchema;
-
-    try {
-        categorySchema = await getRandomCategorySchema(gameSettings.minClueYear, gameSettings.maxClueYear, clueDifficultyOrder);
-    }
-    catch (e) {
-        throw e;
-    }
+    const categorySchema = await getRandomCategorySchema(gameSettings.minClueYear, gameSettings.maxClueYear, clueDifficultyOrder);
 
     const airings = getMixableAirings(categorySchema);
     const airedClues = airings.flatMap(airing => airing.clues.map(clueSchema => ({ clueSchema: clueSchema, airing: airing })));
@@ -133,10 +126,6 @@ async function generateFinalWagerCategory(gameSettings: TriviaGameSettings, roun
     return triviaCategory;
 }
 
-// how many times we'll skip over a category that already appeared in another round. there may not be enough of them to go around if the
-// year range is really small, and repeating a category is better than not having a game at all
-const MAX_REPEAT_CATEGORY_SKIPS = 20;
-
 // usedCategoryNames is shared by every round in the game
 async function generateTriviaRound(gameSettings: TriviaGameSettings, roundSettings: TriviaRoundSettings, usedCategoryNames: Set<string>, deadlineMs: number) {
     let triviaRound = new TriviaRound(roundSettings, []);
@@ -155,7 +144,6 @@ async function generateTriviaRound(gameSettings: TriviaGameSettings, roundSettin
     }
 
     let hasQuotationCategory = false;
-    let numRepeatCategorySkips = 0;
 
     while (triviaRound.categories.length < roundSettings.numCategories) {
         checkGameGenerationTimeout(deadlineMs);
@@ -165,15 +153,7 @@ async function generateTriviaRound(gameSettings: TriviaGameSettings, roundSettin
         const triviaCategories = await Promise.all(Array.from({ length: numRemainingCategories }, () => generateTriviaCategory(gameSettings, roundSettings, deadlineMs)));
 
         for (const triviaCategory of triviaCategories) {
-            if (!triviaCategory) {
-                continue;
-            }
-
-            if (triviaRound.categories.some(category => category.name === triviaCategory.name)) {
-                continue;
-            }
-
-            if (usedCategoryNames.has(triviaCategory.name) && (++numRepeatCategorySkips <= MAX_REPEAT_CATEGORY_SKIPS)) {
+            if (!triviaCategory || usedCategoryNames.has(triviaCategory.name)) {
                 continue;
             }
 
@@ -231,6 +211,11 @@ function addClueBonuses(triviaGame: TriviaGame) {
 
                 // our weight RNG may give us an index that doesn't exist within this category
                 if (clueIndex >= roundSettings.numClues) {
+                    continue;
+                }
+
+                // the easiest clues never have a wager
+                if ((clueBonus === TriviaClueBonus.Wager) && (clueIndex === 0) && (roundSettings.numClues > 1)) {
                     continue;
                 }
 

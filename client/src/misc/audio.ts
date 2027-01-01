@@ -516,16 +516,6 @@ function emitVoiceFinished(voiceLine: string) {
     socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, 0);
 }
 
-// roughly how fast people read
-const SILENT_READING_BASE_MS = 1000;
-const SILENT_READING_MS_PER_CHARACTER = 65;
-
-// this voice line can't be spoken. only wait for long enough to let everyone read it themselves
-function emitVoiceUnavailable(voiceLine: string) {
-    const readingDurationMs = SILENT_READING_BASE_MS + (voiceLine.length * SILENT_READING_MS_PER_CHARACTER);
-    socket.emit(HostSocket.UpdateVoiceDuration, voiceLine, readingDurationMs / 1000);
-}
-
 function stopVoiceInProgress() {
     currentVoiceID++;
     clearTimeout(modernVoiceDeadlineTimeout);
@@ -625,7 +615,6 @@ function playSpeechSynthesisVoiceInternal(voiceType: VoiceType, voiceLine: strin
     const voice = getSpeechSynthesisVoice(voiceType);
 
     if (!voice || (retryCount >= MAX_UTTERANCE_RETRIES)) {
-        emitVoiceUnavailable(voiceLine);
         return;
     }
 

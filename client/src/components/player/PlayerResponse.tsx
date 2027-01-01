@@ -1,10 +1,10 @@
 
 import { Box, Button, Heading, Input, Text } from "@chakra-ui/react";
-import { parseWager, Player, PlayerResponseType, PlayerSocket, ServerSocket, SessionState, SessionTimeoutType } from "jparty-shared";
-import { useContext, useEffect, useRef, useState } from "react";
+import { parseWager, Player, PlayerResponseType, PlayerSocket, SessionState, SessionTimeoutType } from "jparty-shared";
+import { FormEvent, useContext, useEffect, useRef, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
-import { getActionWindow, useActionWindow } from "../../misc/action-window";
+import { useActionWindow } from "../../misc/action-window";
 import { formatDollarValueString } from "../../misc/client-utils";
 import { emitAction, socket } from "../../misc/socket";
 
@@ -15,19 +15,6 @@ interface ResponseDraft {
 }
 
 let draft: ResponseDraft | undefined;
-
-function emitDraft() {
-    if (draft && socket.connected) {
-        socket.emit(PlayerSocket.UpdateResponse, draft.response, draft.windowID);
-    }
-}
-
-// catch the server up on anything that was typed while we were disconnected
-socket.on(ServerSocket.UpdateSessionName, () => {
-    if (draft && !draft.submitted && (draft.windowID === getActionWindow(SessionTimeoutType.ResponseWindow)?.id)) {
-        emitDraft();
-    }
-});
 
 interface PlayerResponseProps {
     player: Player,
@@ -84,11 +71,14 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
         setResponse(response);
 
         draft = { windowID: responseWindow.id, response: response, submitted: false };
-        emitDraft();
+
+        if (socket.connected) {
+            socket.emit(PlayerSocket.UpdateResponse, response, responseWindow.id);
+        }
     }
 
     const emitSubmitResponse = () => {
-        if (!canRespond || !responseWindow) {
+        if (!canRespond || !responseWindow || !response) {
             return;
         }
 
@@ -104,7 +94,17 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
         });
     }
 
-    const submitText = submitted ? "submitted!" : "submit";
+    const handleSubmit = (e: FormEvent) => {
+        e.preventDefault();
+        emitSubmitResponse();
+    }
+
+    // iOS can lose a tap on this button while the keyboard is open, so submit as soon as it's touched instead of waiting for a click
+    const submitButton = (
+        <Button type={"submit"} onTouchStart={emitSubmitResponse} isDisabled={!canRespond || !response} colorScheme={"blue"}>
+            {submitted ? "submitted!" : "submit"}
+        </Button>
+    );
 
     switch (responseType) {
         case PlayerResponseType.Wager:
@@ -131,14 +131,16 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
                 return (
                     <Box className={"mobile-box"} padding={"2em"}>
                         <Heading size={"lg"} className={"logo-text"}>you may wager up to {formatDollarValueString(player.maxWager)}</Heading>
-                        <Input
-                            ref={inputRef}
-                            onChange={(e) => emitUpdateResponse(e.target.value)}
-                            value={response} min={player.minWager} max={player.maxWager}
-                            isInvalid={isWagerInvalid()} isDisabled={!canRespond}
-                            marginTop={"0.5em"} marginBottom={"1em"} type={"tel"} />
+                        <form onSubmit={handleSubmit} autoComplete={"off"}>
+                            <Input
+                                ref={inputRef}
+                                onChange={(e) => emitUpdateResponse(e.target.value)}
+                                value={response} min={player.minWager} max={player.maxWager}
+                                isInvalid={isWagerInvalid()} isDisabled={!canRespond}
+                                marginTop={"0.5em"} marginBottom={"1em"} type={"tel"} enterKeyHint={"send"} />
 
-                        <Button onClick={emitSubmitResponse} isDisabled={!canRespond || !response} colorScheme={"blue"}>{submitText}</Button>
+                            {submitButton}
+                        </form>
                         {isWagerInvalid() && <Text marginTop={"0.5em"}>Wager will be clamped to {formatDollarValueString(getClampedWager())}</Text>}
                     </Box>
                 );
@@ -148,8 +150,12 @@ export default function PlayerResponse({ player, responseType }: PlayerResponseP
                 return (
                     <Box className={"mobile-box"} padding={"2em"}>
                         <Heading size={"lg"} className={"logo-text"}>enter your response</Heading>
-                        <Input ref={inputRef} marginTop={"0.5em"} value={response} onChange={(e) => emitUpdateResponse(e.target.value)} isDisabled={!canRespond} />
-                        <Button onClick={emitSubmitResponse} isDisabled={!canRespond || !response} colorScheme={"blue"} marginTop={"1em"}>{submitText}</Button>
+                        <form onSubmit={handleSubmit} autoComplete={"off"}>
+                            <Input ref={inputRef} marginTop={"0.5em"} marginBottom={"1em"} value={response} onChange={(e) => emitUpdateResponse(e.target.value)}
+                                isDisabled={!canRespond} enterKeyHint={"send"} />
+
+                            {submitButton}
+                        </form>
                     </Box>
                 );
             }

@@ -41,7 +41,7 @@ Environment variables are set by a .env file at the roots of the server and clie
 
 ## _Session Updates_
 - Everything a client needs to decide what to display (session state, players, spotlight responder) is sent as one small "session update" message. This is sent constantly, so be careful about what goes in it: anything big will back up on slow connections and delay everything behind it
-- Signatures are the best example of something big. They have their own message, and are only sent to clients that don't have the latest version yet
+- Signatures are the best example of something big. They have their own message, and are only sent when a client connects or when one of them changes
 - The server remembers the last session update it sent to each client, and won't send the same one twice in a row
 - The trivia board is only sent in full at the start of a round. After that, clients are sent each clue as it's selected
 - Clients only ask to be caught up when they connect, or when the user comes back to the tab. If a client needs to know about something, the server has to tell them when it changes

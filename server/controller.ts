@@ -3,13 +3,12 @@ import compression from "compression";
 import dotenv from "dotenv";
 import express from "express";
 import { createServer } from "http";
-import { CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket, SignatureVersions } from "jparty-shared";
+import { CheatSocket, ClientSocket, ClientSocketCallback, Feedback, HostSocket, PlayerSocket, ReservedEvent, ServerSocket } from "jparty-shared";
 import path from "path";
 import { Server, Socket } from "socket.io";
 import { fileURLToPath } from "url";
 
 import { handleSubmitFeedback } from "./api-requests/feedback.js";
-import { warmCategoryIDCache } from "./api-requests/trivia-db.js";
 import { sendVoiceAudio } from "./api-requests/tts.js";
 import { debugLog, LogCategory, LogVerbosity } from "./misc/log.js";
 import handleCheatEvent from "./session/handle-cheat-event.js";
@@ -56,8 +55,8 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 
     // client socket events can be emitted by any client so we don't handle them as host or player events specifically
     // todo: if there ends up being a lot more of these they should be in their own "handle-client-events" file
-    socket.on(ClientSocket.AttemptReconnect, (sessionName: string, clientID: string, signatureVersions: SignatureVersions, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) => {
-        handleAttemptReconnect(socket, sessionName, clientID, signatureVersions, callback);
+    socket.on(ClientSocket.AttemptReconnect, (sessionName: string, clientID: string, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) => {
+        handleAttemptReconnect(socket, sessionName, clientID, callback);
     });
 
     socket.on(ClientSocket.SubmitFeedback, (feedback: Feedback) => {
@@ -115,8 +114,6 @@ io.on(ReservedEvent.Connection, (socket: Socket) => {
 });
 
 server.listen(port, () => debugLog(LogCategory.Server, `server is running at port: ${port}`, LogVerbosity.Normal));
-
-warmCategoryIDCache();
 
 process.on("unhandledRejection", (error) => console.error(error));
 

@@ -1,6 +1,6 @@
 
 import dotenv from "dotenv";
-import { NORMAL_GAME_SETTINGS, PARTY_GAME_SETTINGS, TriviaCategorySchema, TriviaClueDifficulty, TriviaFinalClueSchema } from "jparty-shared";
+import { TriviaCategorySchema, TriviaClueDifficulty, TriviaFinalClueSchema } from "jparty-shared";
 import { MongoClient } from "mongodb";
 
 import { getTestCategorySchema, getTestFinalClueSchema } from "./test-trivia-data";
@@ -61,23 +61,6 @@ function getCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCl
     categoryIDCache[cacheKey] = { idsPromise: idsPromise, expirationTimeMs: Date.now() + CATEGORY_ID_CACHE_DURATION_MS };
 
     return idsPromise;
-}
-
-// this is by far the slowest part of generating a game, so have it ready for the settings that almost every game uses
-export async function warmCategoryIDCache() {
-    if (!client) {
-        return;
-    }
-
-    try {
-        // neither of these games ever needs more than one clue of each difficulty
-        for (const { minClueYear, maxClueYear } of [NORMAL_GAME_SETTINGS, PARTY_GAME_SETTINGS]) {
-            await getCandidateCategoryIDs(minClueYear, maxClueYear, 1);
-        }
-    }
-    catch (e) {
-        console.error(e);
-    }
 }
 
 function getAirDateRange(minYear: number, maxYear: number) {
