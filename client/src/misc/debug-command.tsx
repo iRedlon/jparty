@@ -66,7 +66,7 @@ export function handleDebugCommand(command: DebugCommand, ...args: any[]) {
 
                 const sessionPlayers = getPlaceholderSessionPlayers();
                 const player1 = sessionPlayers["socket1"];
-                player1.clueDecisionInfo = new TriviaClueDecisionInfo(triviaCategory.id, triviaCategory.name, triviaClue, "romance dawn", TriviaClueDecision.Correct, 14132, false);
+                player1.clueDecisionInfo = new TriviaClueDecisionInfo(triviaCategory.name, triviaClue, "romance dawn", TriviaClueDecision.Correct, 14132, false);
                 player1.responses[PlayerResponseType.Wager] = 1234;
                 player1.minWager = 0;
                 player1.maxWager = 10000;

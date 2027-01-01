@@ -70,9 +70,11 @@ Environment variables are set by a .env file at the roots of the server and clie
 - Telemetry is disabled entirely when the GA environment variables are unset. Note that new event params must also be registered as custom dimensions in GA before they'll show up in reports
 
 ## _[Trivia Database](../server/api-requests/generate-trivia-game.ts)_
-- jparty has its own database for trivia clues. It holds two collections: "categories" (organized as categories -> clue difficulty -> clues) and "final-clues" (a flat collection of final jeopardy clues)
-- For example: within "categories" we have one called "Solar System". Within "Solar System" we have an array of clues including one of difficulty=1 (easiest) which is "The Earth orbits around this star"
+- jparty has its own database for trivia clues. It holds two collections: "categories" (organized as categories -> airings -> clues) and "final-clues" (a flat collection of final jeopardy clues). An airing is one appearance of a category on the show
+- For example: within "categories" we have one called "Solar System". Within "Solar System" we have an array of airings, and each airing has its own clues including one of difficulty=1 (easiest) which is "The Earth orbits around this star". A category in a game can mix clues from airings that share a subtype, but an airing with an intro or a quotation gimmick is always played on its own
 - `TRIVIA_DB_NAME` chooses which database all of this reads and writes, so an environment can be pointed at a copy of the data (i.e. "trivia-staging") without any code change. It defaults to "trivia"
+- Clues are scraped from j-archive.com by [trivia-db-utils.ts](../server/api-requests/trivia-db-utils.ts). `npm run update-trivia-db` adds any new games. Every game page is saved to "j-archive-pages", so an interrupted run picks up where it left off. Nothing is written to the database without `--write`
+- Clues that can't be played without seeing or hearing something are marked as `media` and never used in a game. An airing can also have a "subtype": an enum value representing the category's subject matter. The scraper doesn't set it, and an airing without one is never mixed with others
 
 ## _Buzz Tossup_
 - A new feature in jparty is a catchup mechanic intended to handle "buzz tossups" in a more even way
@@ -86,11 +88,12 @@ Environment variables are set by a .env file at the roots of the server and clie
 - It's ChatGPT. In other words, it's an OpenAI model whose job is to evaluate player clue responses
 - Its reply must be: "correct", "incorrect", or "needs more detail"
 - A response that matches the correct answer is ruled correct without an API request (ignoring differences like punctuation, accents, a leading article, or anything in parentheses). If the request fails or times out, the response is ruled incorrect rather than interrupting the game; reversal votes are the safety net for any bad ruling
-- Test #1: `trivia question: "This man was the second president of the U.S.". correct answer: "John Adams". response: "John"` should be `needs more detail`
-- Test #2: `trivia question: "This is the color of the middle stripe of the U.S. flag". correct answer: "red". response: "red or white"` should be `needs more detail`
-- Test #3: `trivia question: "She is the protagonist of Pride & Prejudice". correct answer: "elizabeth bennet". response: "the progatonist of pride & prejudice"` should be `incorrect`
-- Test #4: `trivia question: "This is the longest running Netflix original series". correct answer: "orange is the new black". response: "OITNB"` should be `correct`
-- Test #5: `trivia question: "This is the capital of Finland". correct answer: "helsinki". response: "hellsinky"` should be `correct`
+- Test #1: `{"clue":"This man was the second president of the U.S.","correctAnswer":"John Adams","response":"John"}` should be `needs more detail`
+- Test #2: `{"clue":"This is the color of the middle stripe of the U.S. flag","correctAnswer":"red","response":"red or white"}` should be `needs more detail`
+- Test #3: `{"clue":"She is the protagonist of Pride & Prejudice","correctAnswer":"elizabeth bennet","response":"the progatonist of pride & prejudice"}` should be `incorrect`
+- Test #4: `{"clue":"This is the longest running Netflix original series","correctAnswer":"orange is the new black","response":"OITNB"}` should be `correct`
+- Test #5: `{"clue":"This is the capital of Finland","correctAnswer":"helsinki","response":"hellsinky"}` should be `correct`
+- Test #6: `{"clue":"He wrote about a castaway in 1719","correctAnswer":"Daniel Defoe","response":"Robinson Crusoe's author"}` should be `incorrect`
 
 ## _Debug Mode_
 - An offline client (not connected to a web socket) will always start up in debug mode. In order to run both the server and client in debug mode, the DEBUG_MODE environment variable must be set on the server (it will be set when using the "npm run debug" script on server)

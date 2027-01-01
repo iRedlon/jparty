@@ -5,7 +5,6 @@ import { NORMAL_SINGLE_ROUND_SETTINGS } from "./trivia-game-settings";
 // used for testing a disconnected client with realistic trivia data
 const PLACEHOLDER_TRIVIA_ROUND_CATEGORIES: TriviaCategory[] = [
     {
-        id: 11196,
         name: 'also a 2-letter postal abbreviation',
         clues: [
             {
@@ -56,7 +55,6 @@ const PLACEHOLDER_TRIVIA_ROUND_CATEGORIES: TriviaCategory[] = [
         ]
     } as TriviaCategory,
     {
-        id: 9639,
         name: "jerusalem's noble sanctuary",
         clues: [
             {
@@ -107,7 +105,6 @@ const PLACEHOLDER_TRIVIA_ROUND_CATEGORIES: TriviaCategory[] = [
         ]
     } as TriviaCategory,
     {
-        id: 5263,
         name: 'anagrammed british cities',
         clues: [
             {
@@ -158,7 +155,6 @@ const PLACEHOLDER_TRIVIA_ROUND_CATEGORIES: TriviaCategory[] = [
         ]
     } as TriviaCategory,
     {
-        id: 773,
         name: 'animals in literature',
         completed: true,
         clues: [
@@ -215,7 +211,6 @@ const PLACEHOLDER_TRIVIA_ROUND_CATEGORIES: TriviaCategory[] = [
         ]
     } as TriviaCategory,
     {
-        id: 6575,
         name: 'presidential fast facts',
         clues: [
             {
@@ -266,7 +261,6 @@ const PLACEHOLDER_TRIVIA_ROUND_CATEGORIES: TriviaCategory[] = [
         ]
     } as TriviaCategory,
     {
-        id: 15218,
         name: 'california wine',
         clues: [
             {

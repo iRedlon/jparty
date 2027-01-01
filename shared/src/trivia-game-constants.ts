@@ -18,13 +18,33 @@ export enum TriviaClueDifficulty {
     Hardest
 }
 
-export const RATED_CLUE_DIFFICULTY_ORDER = [
-    TriviaClueDifficulty.Easiest,
-    TriviaClueDifficulty.Easy,
-    TriviaClueDifficulty.Normal,
-    TriviaClueDifficulty.Hard,
-    TriviaClueDifficulty.Hardest
-];
+// DO NOT TOUCH: trivia database relies on these enum values
+export enum TriviaSubtype {
+    WorldHistory = 1,
+    Geography,
+    BooksAndLiterature,
+    MathScienceAndTech,
+    Americana,
+    Movies,
+    Language,
+    PopularMusic,
+    Television,
+    Puzzle,
+    CultureAndLifestyle,
+    Nature,
+    PoliticsAndGovernment,
+    Sports,
+    FoodAndDrink,
+    PerformingArts,
+    ReligionAndMythology,
+    ArtsAndCrafting,
+    BusinessAndEconomics,
+    NewsAndPopCulture,
+    Health,
+    TravelAndAutomotive,
+    GamesAndRecreation,
+    Potpourri
+}
 
 export const EASY_CLUE_DIFFICULTY_DISTRIBUTION = {
     [TriviaClueDifficulty.Easiest]: 0.45,
@@ -54,6 +74,21 @@ export const CLUE_DIFFICULTY_DISTRIBUTIONS = {
     [TriviaGameDifficulty.Easy]: EASY_CLUE_DIFFICULTY_DISTRIBUTION,
     [TriviaGameDifficulty.Normal]: NORMAL_CLUE_DIFFICULTY_DISTRIBUTION,
     [TriviaGameDifficulty.Hard]: HARD_CLUE_DIFFICULTY_DISTRIBUTION
+}
+
+export const FIXED_CLUE_DIFFICULTY_ORDERS: Partial<Record<TriviaGameDifficulty, TriviaClueDifficulty[]>> = {
+    [TriviaGameDifficulty.Easy]: [
+        TriviaClueDifficulty.Easiest,
+        TriviaClueDifficulty.Easy,
+        TriviaClueDifficulty.Normal
+    ],
+    [TriviaGameDifficulty.Normal]: [
+        TriviaClueDifficulty.Easiest,
+        TriviaClueDifficulty.Easy,
+        TriviaClueDifficulty.Normal,
+        TriviaClueDifficulty.Hard,
+        TriviaClueDifficulty.Hardest
+    ]
 }
 
 export enum TriviaClueBonus {

@@ -156,3 +156,6 @@ sketch
 # jparty build folders
 **/build/*
 test.json
+
+# pages saved by the trivia scraper
+j-archive-pages/

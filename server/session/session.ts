@@ -1498,7 +1498,7 @@ export class Session {
         }
 
         const clueValue = this.getClueValue(this.getCurrentClue(), responderID, decision);
-        const clueDecisionInfo = new TriviaClueDecisionInfo(currentCategory.id, currentCategory.name, currentClue, clueResponse, decision, clueValue);
+        const clueDecisionInfo = new TriviaClueDecisionInfo(currentCategory.name, currentClue, clueResponse, decision, clueValue);
 
         responder.clueDecisionInfo = clueDecisionInfo;
         this.getCurrentClue()?.updateClueDecision(responder);
@@ -1553,8 +1553,7 @@ export class Session {
 
         const newDecision = (responder.clueDecisionInfo.decision === TriviaClueDecision.Correct) ? TriviaClueDecision.Incorrect : TriviaClueDecision.Correct;
 
-        responder.clueDecisionInfo = new TriviaClueDecisionInfo(responder.clueDecisionInfo.categoryID,
-            responder.clueDecisionInfo.categoryName,
+        responder.clueDecisionInfo = new TriviaClueDecisionInfo(responder.clueDecisionInfo.categoryName,
             responder.clueDecisionInfo.clue,
             responder.clueDecisionInfo.response,
             newDecision, responder.clueDecisionInfo.clueValue, true);
