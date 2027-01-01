@@ -86,12 +86,6 @@ export function emitLeaveSession(isPlayer: boolean) {
   location.reload();
 }
 
-export function switchToHost(setIsPlayer: Function) {
-  setIsPlayer(false);
-  localStorage.removeItem(LocalStorageKey.IsPlayer);
-  emitLeaveSession(true);
-}
-
 interface MenuPanel_SettingsProps {
   voiceType?: VoiceType;
   voiceSpeed?: number;
@@ -212,6 +206,12 @@ export default function MenuPanel_Settings({
     context.setIsPlayer(true);
     localStorage.setItem(LocalStorageKey.IsPlayer, "true");
     emitLeaveSession(false);
+  };
+
+  const switchToHost = () => {
+    context.setIsPlayer(false);
+    localStorage.removeItem(LocalStorageKey.IsPlayer);
+    emitLeaveSession(true);
   };
 
   const canSwitchSession =
@@ -464,7 +464,7 @@ export default function MenuPanel_Settings({
 
                 <Box px={{ base: 4, md: 5 }} py={{ base: 4, md: 5 }}>
                   <Button
-                    onClick={() => switchToHost(context.setIsPlayer)}
+                    onClick={switchToHost}
                     colorScheme="blue"
                   >
                     Switch to host

@@ -1,18 +1,15 @@
 
 import { Box, Button, Heading, Input } from "@chakra-ui/react";
 import { PlayerSocket } from "jparty-shared";
-import { useContext, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { isMobile } from "react-device-detect";
 
-import { LayoutContext } from "../common/Layout";
-import { switchToHost } from "../common/MenuPanel_Settings";
 import { getClientID, joinSessionName } from "../../misc/client-utils";
 import { isQAPlayer, qaPlayerName, qaSessionName } from "../../misc/qa-dashboard";
 import { socket } from "../../misc/socket";
 import { LocalStorageKey } from "../../misc/ui-constants";
 
 export default function PlayerLobby() {
-    const context = useContext(LayoutContext);
     const [sessionName, setSessionName] = useState(joinSessionName);
     const [playerName, setPlayerName] = useState("");
     const didQAAutoJoinRef = useRef(false);
@@ -51,16 +48,6 @@ export default function PlayerLobby() {
 
             <Box margin={"1em"} />
             <Button isDisabled={!sessionName || !playerName} colorScheme={"blue"} onClick={emitConnect}>join session</Button>
-            <Box margin={"0.5em"} />
-
-            {
-                !isMobile && (
-                    <Box>
-                        or, use your computer to host instead:<br />
-                        <Button onClick={() => switchToHost(context.setIsPlayer)} colorScheme={"blue"} marginTop={"0.25em"}>switch to host</Button>
-                    </Box>
-                )
-            }
         </Box>
     );
 }
