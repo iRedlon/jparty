@@ -2,11 +2,11 @@
 import { ExternalLinkIcon, RepeatIcon } from "@chakra-ui/icons";
 import { Box, Button, Divider, Heading, Link, ListItem, Select, Stack, Text, Tooltip, UnorderedList } from "@chakra-ui/react";
 import {
-    getClueYearOptions, getPresetGameSettings, getSortedSessionPlayerIDs, HostSocket, LeaderboardPlayers, LeaderboardPlayerSchema,
-    LeaderboardStatsSchema, LeaderboardType, Player, SocketID, TriviaGameSettingsPreset
+    getClueYearOptions, getPresetGameSettings, getSortedSessionPlayerIDs, HostServerSocket, HostSocket, LeaderboardPlayers, LeaderboardPlayerSchema,
+    LeaderboardStatsSchema, LeaderboardType, Player, SIGNATURE_IMAGE_SIZE_PX, SIGNATURE_STROKE_WIDTH_PX, SignatureStroke, SocketID, TriviaGameSettingsPreset
 } from "jparty-shared";
 import { QRCodeSVG } from "qrcode.react";
-import { useContext, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { LayoutContext } from "../common/Layout";
 import { formatDollarValueString } from "../../misc/client-utils";
@@ -16,6 +16,34 @@ import { PATCH_NOTES_LINK } from "../../misc/ui-constants";
 import "../../style/components/HostLobby.css";
 
 const CLUE_YEAR_OPTIONS = getClueYearOptions();
+
+function LiveSignature({ player }: { player: Player }) {
+    const [stroke, setStroke] = useState<SignatureStroke | undefined>();
+
+    useEffect(() => {
+        const handleUpdateSignatureStroke = (publicID: string, stroke: SignatureStroke) => {
+            if (publicID === player.publicID) {
+                setStroke(stroke);
+            }
+        }
+
+        socket.on(HostServerSocket.UpdateSignatureStroke, handleUpdateSignatureStroke);
+        return () => { socket.off(HostServerSocket.UpdateSignatureStroke, handleUpdateSignatureStroke); };
+    }, [player.publicID]);
+
+    return (
+        <Box position={"relative"}>
+            {/* once the image updates, it already includes the stroke */}
+            <img src={player.signatureImageBase64} onLoad={() => setStroke(undefined)} />
+
+            {stroke && (
+                <svg viewBox={`0 0 ${SIGNATURE_IMAGE_SIZE_PX} ${SIGNATURE_IMAGE_SIZE_PX}`} width={"100%"} style={{ position: "absolute", top: 0, left: 0 }}>
+                    <polyline points={stroke.points} fill={"none"} stroke={stroke.color} strokeWidth={SIGNATURE_STROKE_WIDTH_PX} strokeLinecap={"round"} strokeLinejoin={"round"} />
+                </svg>
+            )}
+        </Box>
+    );
+}
 
 function JoinedPlayerBox(player: Player) {
     let nameFontSize = "2em";
@@ -32,7 +60,7 @@ function JoinedPlayerBox(player: Player) {
     return (
         <Stack key={player.publicID} direction={"row"} justifyContent={"center"} paddingTop={"1em"} gap={"1em"}>
             <Box className={"child-box"} height={"4em"} minHeight={"4em"} width={"4em"} minWidth={"4em"}>
-                <img src={player.signatureImageBase64} />
+                <LiveSignature player={player} />
             </Box>
 
             <Box className={"child-box"} height={"4em"} width={"8em"} overflow={"hidden"} display={"flex"} justifyContent={"center"} alignItems={"center"} padding={"0.5em"}>

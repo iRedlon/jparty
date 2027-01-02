@@ -1,7 +1,7 @@
 
 import {
     ActionResult, AudioType, HostServerSocket, PlayerResponseType, PlayerSocket, PlayerSocketCallback, PlayerState, ServerSocket, ServerSocketMessage,
-    SessionAnnouncement, SessionState, SessionTimeoutType, SocketID, TriviaClueBonus, TriviaClueDecision, VoiceLineType
+    SessionAnnouncement, SessionState, SessionTimeoutType, SignatureStroke, SocketID, TriviaClueBonus, TriviaClueDecision, VoiceLineType
 } from "jparty-shared";
 import { Socket } from "socket.io";
 
@@ -103,6 +103,16 @@ function handleUpdateSignature(socket: Socket, sessionName: string, imageBase64:
     session.updatePlayerSignature(socket.id, imageBase64, canvasPath);
     broadcastSignature(sessionName, socket.id);
     return true;
+}
+
+function handleUpdateSignatureStroke(socket: Socket, sessionName: string, stroke: SignatureStroke) {
+    let session = getSession(sessionName);
+    const player = session?.players[socket.id];
+    if (!session || !player) {
+        return;
+    }
+
+    io.to(Object.keys(session.hosts)).volatile.emit(HostServerSocket.UpdateSignatureStroke, player.publicID, stroke);
 }
 
 async function handleGenerateGamePreview(socket: Socket, sessionName: string) {
@@ -968,6 +978,7 @@ const handlers: Record<PlayerSocket, Function> = {
     [PlayerSocket.Connect]: handleConnect,
     [PlayerSocket.LeaveSession]: handleLeaveSession,
     [PlayerSocket.UpdateSignature]: handleUpdateSignature,
+    [PlayerSocket.UpdateSignatureStroke]: handleUpdateSignatureStroke,
     [PlayerSocket.GenerateGamePreview]: handleGenerateGamePreview,
     [PlayerSocket.StartGame]: handleStartGame,
     [PlayerSocket.SelectClue]: handleSelectClue,

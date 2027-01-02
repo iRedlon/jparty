@@ -40,6 +40,15 @@ export interface SessionUpdate {
 // signature images are keyed by the public ID of the player who drew them
 export type Signatures = Record<string, string>;
 
+// a signature stroke that's still being drawn
+export interface SignatureStroke {
+    color: string,
+    points: string // formatted like the "points" attribute of an svg polyline, on the same scale as a signature image
+}
+
+export const SIGNATURE_IMAGE_SIZE_PX = 240;
+export const SIGNATURE_STROKE_WIDTH_PX = 4;
+
 export enum ActionResult {
     Accepted,
     Rejected,
@@ -92,6 +101,7 @@ export enum HostServerSocket {
     HideAnnouncement = "host_server_hide_announcement",
     UpdateNumSubmittedResponders = "host_server_update_num_submitted_responders",
     UpdatePlayerResponses = "host_server_update_player_responses",
+    UpdateSignatureStroke = "host_server_update_signature_stroke",
     RevealClueDecision = "host_server_reveal_clue_decision"
 }
 
@@ -99,6 +109,7 @@ export enum PlayerSocket {
     Connect = "player_connect",
     LeaveSession = "player_leave_session",
     UpdateSignature = "player_update_signature",
+    UpdateSignatureStroke = "player_update_signature_stroke",
     GenerateGamePreview = "player_generate_game_preview",
     StartGame = "player_start_game",
     SelectClue = "player_select_clue",

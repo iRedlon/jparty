@@ -1,12 +1,12 @@
 
 import { Box, Button, Heading, Stack } from "@chakra-ui/react";
-import { Player, PlayerSocket } from "jparty-shared";
+import { Player, PlayerSocket, SIGNATURE_IMAGE_SIZE_PX, SIGNATURE_STROKE_WIDTH_PX } from "jparty-shared";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { HexColorPicker } from "react-colorful";
 import { FaBomb, FaRedo, FaUndo } from "react-icons/fa";
-import { ReactSketchCanvas, ReactSketchCanvasRef } from "react-sketch-canvas";
+import { CanvasPath, ReactSketchCanvas, ReactSketchCanvasRef } from "react-sketch-canvas";
 
-import { emitAction } from "../../misc/socket";
+import { emitAction, socket } from "../../misc/socket";
 import { Layer } from "../../misc/ui-constants";
 import useClickOutside from "../../misc/use-click-outside";
 
@@ -15,8 +15,7 @@ import "../../style/components/PlayerSignature.css";
 // signatures are a lot bigger than anything else we send, so give them more time to get there before trying again
 const SIGNATURE_RETRY_DELAY_MS = 5000;
 
-// everyone is sent the whole image each time it changes, so keep it small
-const SIGNATURE_IMAGE_SIZE_PX = 240;
+const STROKE_UPDATE_INTERVAL_MS = 33;
 
 interface PlayerSignatureProps {
     player: Player,
@@ -25,6 +24,9 @@ interface PlayerSignatureProps {
 
 export default function PlayerSignature({ player, setIsEditingSignature }: PlayerSignatureProps) {
     const canvasRef = useRef<ReactSketchCanvasRef>(null);
+    const canvasBoxRef = useRef<HTMLDivElement>(null);
+    const isDrawingRef = useRef(false);
+    const lastStrokeUpdateTimeMsRef = useRef(0);
     const colorPickerRef = useRef(null);
     const didLoadSignatureRef = useRef(false);
 
@@ -71,6 +73,23 @@ export default function PlayerSignature({ player, setIsEditingSignature }: Playe
         setIsColorPickerOpen(false);
     }
 
+    // show the host each stroke while it's still being drawn
+    const emitUpdateStroke = (canvasPath: CanvasPath[]) => {
+        const stroke = canvasPath[canvasPath.length - 1];
+        const canvasSizePx = canvasBoxRef.current?.clientWidth;
+
+        if (!isDrawingRef.current || !stroke || !canvasSizePx || ((Date.now() - lastStrokeUpdateTimeMsRef.current) < STROKE_UPDATE_INTERVAL_MS)) {
+            return;
+        }
+
+        lastStrokeUpdateTimeMsRef.current = Date.now();
+
+        const scale = SIGNATURE_IMAGE_SIZE_PX / canvasSizePx;
+        const points = stroke.paths.map(({ x, y }) => `${Math.round(x * scale)},${Math.round(y * scale)}`).join(" ");
+
+        socket.volatile.emit(PlayerSocket.UpdateSignatureStroke, { color: stroke.strokeColor, points: points });
+    }
+
     const undo = () => {
         canvasRef.current?.undo();
         onStroke();
@@ -91,12 +110,16 @@ export default function PlayerSignature({ player, setIsEditingSignature }: Playe
             <Heading className={"logo-text"} fontSize={"3em"}>jparty!</Heading>
             <Button onClick={() => setIsEditingSignature(false)} size={"sm"} margin={"0.5em"}>back to scoreboard</Button>
 
-            <Box className={"child-box"} height={"15em"} width={"15em"} marginLeft={"auto"} marginRight={"auto"} marginTop={"1em"}>
+            <Box ref={canvasBoxRef} className={"child-box"} height={"15em"} width={"15em"} marginLeft={"auto"} marginRight={"auto"} marginTop={"1em"}
+                onPointerDown={() => isDrawingRef.current = true}
+                onPointerUp={() => isDrawingRef.current = false}
+                onPointerCancel={() => isDrawingRef.current = false}>
                 <ReactSketchCanvas
                     ref={canvasRef}
                     style={{}}
+                    onChange={emitUpdateStroke}
                     onStroke={onStroke}
-                    strokeWidth={4}
+                    strokeWidth={SIGNATURE_STROKE_WIDTH_PX}
                     strokeColor={color}
                 />
             </Box>
