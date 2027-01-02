@@ -118,7 +118,16 @@ if (isQAMode) {
         }
 
         if ((data.type === "jparty-qa-cheat") && Object.values(CheatSocket).includes(data.cheat)) {
-            socket.emit(data.cheat);
+            socket.emit(data.cheat, ...(data.args || []));
+        }
+
+        if (data.type === "jparty-qa-connection") {
+            if (data.connected) {
+                socket.connect();
+            }
+            else {
+                socket.disconnect();
+            }
         }
 
         if (data.type === "jparty-qa-lag") {

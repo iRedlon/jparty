@@ -1,5 +1,5 @@
 
-import { FeedbackType, SessionAnnouncement, TriviaClueBonus, TriviaRoundType } from "jparty-shared";
+import { SessionAnnouncement, TriviaClueBonus, TriviaRoundType } from "jparty-shared";
 
 export enum LocalStorageKey {
     ClientID = "clientID",
@@ -58,12 +58,6 @@ export const SESSION_ANNOUNCEMENT_MESSAGES: Record<SessionAnnouncement, string> 
     [SessionAnnouncement.StartRound]: "double jparty!",
     [SessionAnnouncement.StartFinalRound]: "",
     [SessionAnnouncement.GameOver]: "game over!"
-}
-
-export const FEEDBACK_TYPE_DISPLAY_NAMES: Record<FeedbackType, string> = {
-    [FeedbackType.Bug]: "Report a bug",
-    [FeedbackType.TriviaData]: "Report bad trivia data",
-    [FeedbackType.Suggestion]: "Make a suggestion/comment"
 }
 
 // todo: make the game settings presets use a list like this

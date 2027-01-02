@@ -47,7 +47,8 @@ export default function PlayerIdle({ setIsEditingSignature, promptStartGame }: P
             <Heading fontSize={"3em"} className={"logo-text"}>jparty!</Heading>
 
             {(context.sessionState === SessionState.Lobby) && <>
-                <Button onClick={handleEditSignature} size={"sm"} margin={"0.5em"}>edit signature</Button><br/>
+                <Button onClick={handleEditSignature} size={"sm"} margin={"0.5em"}>edit signature</Button>
+                <Button onClick={() => emitAction(PlayerSocket.GenerateGamePreview, [])} size={"sm"} margin={"0.5em"}>re-roll categories</Button><br/>
             </>}
 
             {promptStartGame && !isConfirmingStartGame &&

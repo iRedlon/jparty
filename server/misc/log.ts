@@ -8,6 +8,7 @@ dotenv.config({ quiet: true });
 export enum LogCategory {
     Server = "server",
     ClientConnection = "client_connection",
+    Session = "session",
     Telemetry = "telemetry",
     TriviaDatabase = "trivia_db",
     Buzz = "buzz",
@@ -38,13 +39,20 @@ export function debugLog(category: LogCategory, message: any, verbosity: LogVerb
         console.dir(message, { depth: null });
     }
     else {
-        console.log(formatDebugLog(`[${category}] ${message}`));
+        console.log(formatLog(category, message));
     }
 }
 
-export function formatDebugLog(message: string) {
+// errors are always logged, no matter what the log level is
+export function logError(category: LogCategory, message: string, error: unknown, sessionName?: string) {
+    const sessionLabel = sessionName ? ` (session: ${sessionName})` : "";
+
+    console.error(formatLog(category, `${message}${sessionLabel}`), error);
+}
+
+function formatLog(category: LogCategory, message: any) {
     // don't log a timestamp in production, that environment logs a timestamp already
     const timestamp = (process.env.NODE_ENV === "production") ? "" : `(${getTimeStamp()}) `;
 
-    return `${timestamp}: ${message}`;
+    return `${timestamp}[${category}] ${message}`;
 }

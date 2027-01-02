@@ -20,6 +20,7 @@ import {
 } from "@chakra-ui/react";
 import { DEFAULT_VOICE_SPEED, getModernVoice, HostSocket, isFeminineVoice, MAX_VOICE_SPEED, MIN_VOICE_SPEED, MODERN_VOICES, PlayerSocket, SessionState, VoiceType, VolumeType } from "jparty-shared";
 import { useContext, useEffect, useState } from "react";
+import { isMobile } from "react-device-detect";
 
 import { LayoutContext } from "./Layout";
 import {
@@ -207,9 +208,20 @@ export default function MenuPanel_Settings({
     emitLeaveSession(false);
   };
 
+  const switchToHost = () => {
+    context.setIsPlayer(false);
+    localStorage.removeItem(LocalStorageKey.IsPlayer);
+    emitLeaveSession(true);
+  };
+
   const canSwitchSession =
     !context.isPlayer &&
     !!context.sessionName &&
+    context.sessionState === SessionState.Lobby;
+
+  const canSwitchToHost =
+    context.isPlayer &&
+    !isMobile &&
     context.sessionState === SessionState.Lobby;
 
   const emitUpdateVoiceType = (voiceType: VoiceType) => {
@@ -330,15 +342,15 @@ export default function MenuPanel_Settings({
         <Box w="full" maxW="lg">
           <Stack spacing={5}>
             {/* Session status */}
-            <Box
-              bg={subtleBg}
-              borderWidth="1px"
-              borderColor={borderColor}
-              borderRadius="2xl"
-              px={{ base: 4, md: 5 }}
-              py={{ base: 3, md: 4 }}
-            >
-              {context.sessionName && (
+            {context.sessionName && (
+              <Box
+                bg={subtleBg}
+                borderWidth="1px"
+                borderColor={borderColor}
+                borderRadius="2xl"
+                px={{ base: 4, md: 5 }}
+                py={{ base: 3, md: 4 }}
+              >
                 <Stack spacing={3}>
                   <Text>
                     You are in session: <b>{context.sessionName}</b>
@@ -378,8 +390,8 @@ export default function MenuPanel_Settings({
                     </>
                   )}
                 </Stack>
-              )}
-            </Box>
+              </Box>
+            )}
 
             {/* Switch to player, or spectate */}
             {canSwitchSession && (
@@ -431,6 +443,32 @@ export default function MenuPanel_Settings({
                       </Stack>
                     </Box>
                   </Stack>
+                </Box>
+              </Box>
+            )}
+
+            {/* Switch to host */}
+            {canSwitchToHost && (
+              <Box
+                bg={cardBg}
+                borderWidth="1px"
+                borderColor={borderColor}
+                borderRadius="2xl"
+                boxShadow="md"
+              >
+                <Box px={{ base: 4, md: 5 }} py={{ base: 3, md: 4 }}>
+                  <Heading size="md">Use this computer to host</Heading>
+                </Box>
+
+                <Divider />
+
+                <Box px={{ base: 4, md: 5 }} py={{ base: 4, md: 5 }}>
+                  <Button
+                    onClick={switchToHost}
+                    colorScheme="blue"
+                  >
+                    Switch to host
+                  </Button>
                 </Box>
               </Box>
             )}

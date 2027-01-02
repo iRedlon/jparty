@@ -18,18 +18,17 @@ interface ResponderInfoProps {
     numResponders?: number
 }
 
-function getCorrectResponderNamesFontSize(namesString: string) {
-    if (namesString.length <= 25) {
-        return "2em";
-    }
-    else if (namesString.length <= 45) {
-        return "1.75em";
-    }
-    else if (namesString.length <= 60) {
-        return "1.5em";
+const MAX_CORRECT_RESPONDER_NAMES_LENGTH = 45;
+
+// show as many full names as we can fit on one line, and count the rest
+function getCorrectResponderNamesString(names: string[]) {
+    let numShownNames = 1;
+    while ((numShownNames < names.length) && (names.slice(0, numShownNames + 1).join(", ").length <= MAX_CORRECT_RESPONDER_NAMES_LENGTH)) {
+        numShownNames++;
     }
 
-    return "1.25em";
+    const numHiddenNames = names.length - numShownNames;
+    return names.slice(0, numShownNames).join(", ") + (numHiddenNames ? ` +${numHiddenNames} more` : "");
 }
 
 export default function ResponderInfo({ triviaClue, responder, responseType, showClueDecision, numSubmittedResponders, numResponders }: ResponderInfoProps) {
@@ -67,23 +66,21 @@ export default function ResponderInfo({ triviaClue, responder, responseType, sho
                 .map(player => player.name.toUpperCase());
 
             const numCorrectResponders = correctResponderNames.length;
-            const responderNamesString = correctResponderNames.slice(0, 3).join(", ") + ((numCorrectResponders > 3) ? ", and others..." : "");
+            const responderNamesString = getCorrectResponderNamesString(correctResponderNames);
 
             responderInfoState = "all-play-results";
             responderInfoBox = (
-                <Box className={"box"} padding={"1em"} width={"30vw"} height={"7em"} marginLeft={"auto"} marginRight={"auto"}>
-                    {numCorrectResponders ? (
-                        <Stack direction={"column"} spacing={"0.25em"} height={"100%"} overflow={"hidden"}>
-                            <Text fontSize={"1.5em"} flexShrink={0}><b>{(numCorrectResponders === 1) ? "1 CORRECT RESPONSE" : `${numCorrectResponders} CORRECT RESPONSES`}</b></Text>
-                            <Text fontSize={getCorrectResponderNamesFontSize(responderNamesString)} minHeight={0} overflow={"hidden"}>
-                                <i>{responderNamesString}</i>
-                            </Text>
-                        </Stack>
-                    ) : (
-                        <Stack direction={"column"} justifyContent={"center"} height={"100%"}>
+                <Box className={"box"} width={"50vw"} height={"7em"} marginLeft={"auto"} marginRight={"auto"}>
+                    <Stack direction={"column"} justifyContent={"center"} spacing={0} height={"100%"} whiteSpace={"nowrap"}>
+                        {numCorrectResponders ? (
+                            <>
+                                <Text fontSize={"1.5em"}><b>{(numCorrectResponders === 1) ? "1 CORRECT RESPONSE" : `${numCorrectResponders} CORRECT RESPONSES`}</b></Text>
+                                <Text fontSize={`min(2em, ${60 / responderNamesString.length}vw)`}><i>{responderNamesString}</i></Text>
+                            </>
+                        ) : (
                             <Text fontSize={"1.5em"}><b>NO CORRECT RESPONSES</b></Text>
-                        </Stack>
-                    )}
+                        )}
+                    </Stack>
                 </Box>
             );
         }

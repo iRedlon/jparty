@@ -32,6 +32,10 @@ npm run build-all
 -- run the game in debug mode (enables client debug tools and additional logging)
 npm run debug
 
+-- same as above, but runs the server from source (no build needed) and restarts it after every change
+-- the client still needs to be built
+npm run watch
+
 -- run the game in production mode
 npm run prod
 
@@ -42,7 +46,16 @@ start-process "http://localhost:3000"
 start-process "http://localhost:3000/qa"
 
 -- test a disconnected client with hot reloading (i.e. for iterating UI design)
-cd client; npm run debug
+cd client; npm run offline
+```
+
+### _Trivia Database_
+```
+-- scrape new games and save them to a preview file, without changing the database
+npm run update-trivia-db
+
+-- scrape new games and add them to the database
+npm run update-trivia-db-write
 ```
 
 # License and Disclaimer

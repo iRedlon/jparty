@@ -41,14 +41,14 @@ Environment variables are set by a .env file at the roots of the server and clie
 
 ## _Session Updates_
 - Everything a client needs to decide what to display (session state, players, spotlight responder) is sent as one small "session update" message. This is sent constantly, so be careful about what goes in it: anything big will back up on slow connections and delay everything behind it
-- Signatures are the best example of something big. They have their own message, and are only sent to clients that don't have the latest version yet
+- Signatures are the best example of something big. They have their own message, and are only sent when a client connects or when one of them changes
 - The server remembers the last session update it sent to each client, and won't send the same one twice in a row
 - The trivia board is only sent in full at the start of a round. After that, clients are sent each clue as it's selected
 - Clients only ask to be caught up when they connect, or when the user comes back to the tab. If a client needs to know about something, the server has to tell them when it changes
 - When a client reconnects, its newest connection always takes over from the old one. Players keep their responsibilities (like selecting a clue) through brief disconnects
 
 ## _Player Actions_
-- Any tap that a player expects something to happen in response to (starting the game, saving a signature, selecting a clue, buzzing, submitting, voting) should be sent with [emitAction](../client/src/misc/socket.ts). It resends the action until the server confirms it, even across a reconnect. The server only handles each action once
+- Any tap that a player expects something to happen in response to (starting the game, drawing a signature, selecting a clue, buzzing, submitting, voting) should be sent with [emitAction](../client/src/misc/socket.ts). It resends the action until the server confirms it, even across a reconnect. The server only handles each action once
 - The client should always react to these taps immediately, and undo that reaction if the server rejects the action
 
 ## _Scheduled Action Windows_
@@ -60,7 +60,8 @@ Environment variables are set by a .env file at the roots of the server and clie
 - The client timer UI stays hidden until the window's open instant, so the countdown appears simultaneously on every screen already showing the full duration
 
 ## _[Logging](../server/misc/log.ts)_
-- All server logging flows through a single custom function: "debugLog". This is so that each log can be labelled by the system its a part of (i.e. connection, clue decision, game generation) and can be chosen to be logged or not depending on the current log level (which is ultimately set by an environment variable: LOG_LEVEL)
+- All server logging flows through two custom functions: "debugLog" and "logError". This is so that each log can be labelled by the system its a part of (i.e. connection, clue decision, game generation)
+- A debugLog can be chosen to be logged or not depending on the current log level (which is ultimately set by an environment variable: LOG_LEVEL). Errors are always logged
 
 ## _[Telemetry](../server/misc/telemetry.ts)_
 - Custom game events are sent server-side to a separate Google Analytics property using the Measurement Protocol
@@ -70,9 +71,11 @@ Environment variables are set by a .env file at the roots of the server and clie
 - Telemetry is disabled entirely when the GA environment variables are unset. Note that new event params must also be registered as custom dimensions in GA before they'll show up in reports
 
 ## _[Trivia Database](../server/api-requests/generate-trivia-game.ts)_
-- jparty has its own database for trivia clues. It holds two collections: "categories" (organized as categories -> clue difficulty -> clues) and "final-clues" (a flat collection of final jeopardy clues)
-- For example: within "categories" we have one called "Solar System". Within "Solar System" we have an array of clues including one of difficulty=1 (easiest) which is "The Earth orbits around this star"
+- jparty has its own database for trivia clues. It holds two collections: "categories" (organized as categories -> airings -> clues) and "final-clues" (a flat collection of final jeopardy clues). An airing is one appearance of a category on the show
+- For example: within "categories" we have one called "Solar System". Within "Solar System" we have an array of airings, and each airing has its own clues including one of difficulty=1 (easiest) which is "The Earth orbits around this star". A category in a game can mix clues from airings that share a subtype, but an airing with an intro or a quotation gimmick is always played on its own
 - `TRIVIA_DB_NAME` chooses which database all of this reads and writes, so an environment can be pointed at a copy of the data (i.e. "trivia-staging") without any code change. It defaults to "trivia"
+- Clues are scraped from j-archive.com by [trivia-db-utils.ts](../server/api-requests/trivia-db-utils.ts). `npm run update-trivia-db` saves any new games to a preview file, and `npm run update-trivia-db-write` adds them to the database. Every game page is saved to "j-archive-pages", so an interrupted run picks up where it left off
+- Clues that can't be played without seeing or hearing something are marked as `media` and never used in a game. An airing can also have a "subtype": an enum value representing the category's subject matter. The scraper doesn't set it, and an airing without one is never mixed with others
 
 ## _Buzz Tossup_
 - A new feature in jparty is a catchup mechanic intended to handle "buzz tossups" in a more even way
@@ -86,22 +89,25 @@ Environment variables are set by a .env file at the roots of the server and clie
 - It's ChatGPT. In other words, it's an OpenAI model whose job is to evaluate player clue responses
 - Its reply must be: "correct", "incorrect", or "needs more detail"
 - A response that matches the correct answer is ruled correct without an API request (ignoring differences like punctuation, accents, a leading article, or anything in parentheses). If the request fails or times out, the response is ruled incorrect rather than interrupting the game; reversal votes are the safety net for any bad ruling
-- Test #1: `trivia question: "This man was the second president of the U.S.". correct answer: "John Adams". response: "John"` should be `needs more detail`
-- Test #2: `trivia question: "This is the color of the middle stripe of the U.S. flag". correct answer: "red". response: "red or white"` should be `needs more detail`
-- Test #3: `trivia question: "She is the protagonist of Pride & Prejudice". correct answer: "elizabeth bennet". response: "the progatonist of pride & prejudice"` should be `incorrect`
-- Test #4: `trivia question: "This is the longest running Netflix original series". correct answer: "orange is the new black". response: "OITNB"` should be `correct`
-- Test #5: `trivia question: "This is the capital of Finland". correct answer: "helsinki". response: "hellsinky"` should be `correct`
+- Test #1: `{"clue":"This man was the second president of the U.S.","correctAnswer":"John Adams","response":"John"}` should be `needs more detail`
+- Test #2: `{"clue":"This is the color of the middle stripe of the U.S. flag","correctAnswer":"red","response":"red or white"}` should be `needs more detail`
+- Test #3: `{"clue":"She is the protagonist of Pride & Prejudice","correctAnswer":"elizabeth bennet","response":"the progatonist of pride & prejudice"}` should be `incorrect`
+- Test #4: `{"clue":"This is the longest running Netflix original series","correctAnswer":"orange is the new black","response":"OITNB"}` should be `correct`
+- Test #5: `{"clue":"This is the capital of Finland","correctAnswer":"helsinki","response":"hellsinky"}` should be `correct`
+- Test #6: `{"clue":"He wrote about a castaway in 1719","correctAnswer":"Daniel Defoe","response":"Robinson Crusoe's author"}` should be `incorrect`
 
 ## _Debug Mode_
-- An offline client (not connected to a web socket) will always start up in debug mode. In order to run both the server and client in debug mode, the DEBUG_MODE environment variable must be set on the server (it will be set when using the "npm run debug" script on server)
+- An offline client (not connected to a web socket) will always start up in debug mode. In order to run both the server and client in debug mode, the DEBUG_MODE environment variable must be set on the server (it will be set when using the "npm run debug" or "npm run watch" scripts on server)
 - Debug mode enables a few tools and shortcuts for ease of testing, including these on client:
-  - Debug panel in settings menu allowing you to use debug commands
-  - Click clues on HostBoard to select them
-  - Click the category name on HostClue to return to board
+  - Debug panel in settings menu showing this client's socket ID and client ID
+  - (offline only) Debug commands in the debug panel, i.e. populate placeholder data, change the session state
+  - (offline only) Click clues on HostBoard to select them
+  - (offline only) Click the category name on HostClue to return to board
 - And these on server:
   - Enables debug logging which includes some extra info like the position of clue bonuses, outgoing API requests, etc.
-  - Forced clue decisions by responding with the desired response. A response may be "correct", "incorrect", or "detail"
-  - Serves the QA dashboard at /qa: a tool that runs a host screen and any number of auto-joined players together in a single tab (see [client/qa-dashboard.html](../client/qa-dashboard.html) and [qa-dashboard](../client/src/misc/qa-dashboard.ts)). It comes with a few useful cheats e.g. add/subtract money, skip to a certain round
+  - Forced clue decisions by responding with the desired response. A response may be "correct", "incorrect", or "detail". Responding with "error" simulates an unexpected server error
+  - Uses a fake leaderboard that only exists in memory, so the real one is never affected by a test game
+  - Serves the QA dashboard at /qa: a tool that runs a host screen and any number of auto-joined players together in a single tab (see [client/qa-dashboard.html](../client/qa-dashboard.html) and [qa-dashboard](../client/src/misc/qa-dashboard.ts)). It comes with a few useful cheats e.g. add/subtract money, skip to a certain round, start a wager clue, simulate lag or a lost connection
 
 ## _[Host Voice](../client/src/misc/audio.ts)_
 - Voice lines are spoken aloud by the host computer throughout the game. Most importantly, this voice reads out the clues but also filler lines like "correct" or "that's a bonus, you get to wager, etc."

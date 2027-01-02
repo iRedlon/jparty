@@ -1,6 +1,5 @@
 
 import { AttemptReconnectResult, SessionPlayers, SessionState, SocketID } from "./session-constants";
-import { TriviaCategory } from "./trivia-game";
 
 // events whose names are specifically reserved by socket.io or built-in JS
 export enum ReservedEvent {
@@ -38,9 +37,17 @@ export interface SessionUpdate {
     players: SessionPlayers
 }
 
-// signatures are keyed by the public ID of the player who drew them
-export type SignatureVersions = Record<string, number>;
-export type Signatures = Record<string, { version: number, imageBase64: string }>;
+// signature images are keyed by the public ID of the player who drew them
+export type Signatures = Record<string, string>;
+
+// a signature stroke that's still being drawn
+export interface SignatureStroke {
+    color: string,
+    points: string // formatted like the "points" attribute of an svg polyline, on the same scale as a signature image
+}
+
+export const SIGNATURE_IMAGE_SIZE_PX = 240;
+export const SIGNATURE_STROKE_WIDTH_PX = 4;
 
 export enum ActionResult {
     Accepted,
@@ -94,6 +101,7 @@ export enum HostServerSocket {
     HideAnnouncement = "host_server_hide_announcement",
     UpdateNumSubmittedResponders = "host_server_update_num_submitted_responders",
     UpdatePlayerResponses = "host_server_update_player_responses",
+    UpdateSignatureStroke = "host_server_update_signature_stroke",
     RevealClueDecision = "host_server_reveal_clue_decision"
 }
 
@@ -101,6 +109,8 @@ export enum PlayerSocket {
     Connect = "player_connect",
     LeaveSession = "player_leave_session",
     UpdateSignature = "player_update_signature",
+    UpdateSignatureStroke = "player_update_signature_stroke",
+    GenerateGamePreview = "player_generate_game_preview",
     StartGame = "player_start_game",
     SelectClue = "player_select_clue",
     Buzz = "player_buzz",
@@ -131,17 +141,11 @@ export enum CheatSocket {
     SkipToRound2 = "cheat_skip_to_round_2",
     SkipToEndOfRound2 = "cheat_skip_to_end_of_round_2",
     SkipToRound3 = "cheat_skip_to_round_3",
+    SkipToGameOver = "cheat_skip_to_game_over",
+    StartWagerClue = "cheat_start_wager_clue",
     SkipTimeout = "cheat_skip_timeout"
 }
 
-export enum FeedbackType {
-    Bug,
-    TriviaData,
-    Suggestion
-}
-
 export interface Feedback {
-    type: FeedbackType,
-    message: string,
-    category?: TriviaCategory
+    message: string
 }

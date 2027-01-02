@@ -35,13 +35,16 @@ function handleConnect(socket: Socket, clientID: string) {
 }
 
 // pre-generate the entire trivia game while we're still in the lobby so the hosts can preview (and re-roll) some of its categories
-async function generateGamePreview(socket: Socket, sessionName: string) {
+export async function generateGamePreview(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.Lobby)) {
         return;
     }
 
     session.gamePreviewFailed = false;
+
+    // clear the old preview while we wait for the new one
+    io.to(Object.keys(session.hosts)).emit(HostServerSocket.UpdateGamePreview);
 
     let didGenerateGame = false;
 

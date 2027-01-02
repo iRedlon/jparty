@@ -26,8 +26,6 @@ export class TimeoutInfo {
         this.callback = callback;
         this.durationMs = durationMs;
 
-        debugLog(LogCategory.Timeout, `(${this.getDisplayName()}) was constructed`, LogVerbosity.VeryVerbose);
-
         this.startTimeout();
     }
 
@@ -40,8 +38,7 @@ export class TimeoutInfo {
     }
 
     startTimeout() {
-        debugLog(LogCategory.Timeout, `(${this.getDisplayName()}) has started`, LogVerbosity.VeryVerbose);
-        debugLog(LogCategory.Timeout, `--------------------------------------`, LogVerbosity.VeryVerbose);
+        debugLog(LogCategory.Timeout, `start timeout: ${this.getDisplayName()} (${this.durationMs}ms)`, LogVerbosity.VeryVerbose);
 
         this.timeout = setTimeout(() => this.callback(), this.durationMs);
         this.resetEndTimeMs();
@@ -136,6 +133,8 @@ export class Session {
         this.creationTimeMs = Date.now();
         this.gameStartTimeMs = 0;
         this.gameCount = 0;
+        this.triviaGameSettingsPreset = TriviaGameSettingsPreset.Normal;
+        this.triviaGameSettings = getPresetGameSettings(TriviaGameSettingsPreset.Normal);
         this.resetGame();
         this.voiceType = DEFAULT_MODERN_VOICE_TYPE;
         this.voiceSpeed = DEFAULT_VOICE_SPEED;
@@ -144,8 +143,6 @@ export class Session {
     resetGame() {
         this.lastUpdatedTimeMs = Date.now();
         this.state = SessionState.Lobby;
-        this.triviaGameSettingsPreset = TriviaGameSettingsPreset.Normal;
-        this.triviaGameSettings = getPresetGameSettings(TriviaGameSettingsPreset.Normal);
         this.triviaGame = undefined;
         this.pendingTriviaGame = undefined;
         this.sentTriviaRound = undefined;
@@ -290,7 +287,6 @@ export class Session {
 
         player.signatureImageBase64 = imageBase64;
         player.signatureCanvasPath = canvasPath;
-        player.signatureVersion = Date.now();
     }
 
     disconnectPlayer(playerID: SocketID) {
@@ -676,7 +672,6 @@ export class Session {
                 break;
             case SessionTimeoutType.ReadingClue:
                 {
-                    // this is either the clue question itself, or the short intro line that precedes an all wager clue
                     if (this.currentVoiceLine) {
                         durationMs = this.getCurrentVoiceLineDurationMs();
                     }
@@ -805,7 +800,6 @@ export class Session {
     }
 
     startTimeout(timeoutType: SessionTimeoutType, callback: Function) {
-        debugLog(LogCategory.Timeout, `start timeout: ${SessionTimeoutType[timeoutType]}`, LogVerbosity.VeryVerbose);
         this.stopTimeout(timeoutType);
         this.timeoutInfo[timeoutType] = new TimeoutInfo(timeoutType, callback, this.getTimeoutDurationMs(timeoutType));
     }
@@ -813,7 +807,7 @@ export class Session {
     stopTimeout(timeoutType: SessionTimeoutType) {
         let timeoutInfo = this.timeoutInfo[timeoutType];
         if (timeoutInfo) {
-            debugLog(LogCategory.Timeout, `stop timeout: ${SessionTimeoutType[timeoutType]}`, LogVerbosity.VeryVerbose);
+            debugLog(LogCategory.Timeout, `stop timeout: ${timeoutInfo.getDisplayName()}`, LogVerbosity.VeryVerbose);
             clearTimeout(timeoutInfo.timeout);
             delete this.timeoutInfo[timeoutType];
         }
@@ -1016,6 +1010,39 @@ export class Session {
         return Math.round((Date.now() - this.gameStartTimeMs) / 1000);
     }
 
+    // a summary of this session that's small enough to log
+    getSnapshot() {
+        const clue = this.getCurrentClue();
+
+        return {
+            name: this.name,
+            state: SessionState[this.state],
+            roundIndex: this.roundIndex,
+            gameCount: this.gameCount,
+            category: this.getCurrentCategory()?.name,
+            clue: clue && { question: clue.question, answer: clue.answer, bonus: TriviaClueBonus[clue.bonus] },
+            players: Object.values(this.players).map(player => {
+                const decisionInfo = player.clueDecisionInfo;
+
+                return {
+                    name: player.name,
+                    score: player.score,
+                    connected: player.connected,
+                    state: PlayerState[player.state],
+                    response: player.responses[PlayerResponseType.Clue],
+                    wager: player.responses[PlayerResponseType.Wager],
+                    lastDecision: decisionInfo && {
+                        question: decisionInfo.clue.question,
+                        answer: decisionInfo.clue.answer,
+                        response: decisionInfo.response,
+                        decision: decisionInfo.decision,
+                        isReversal: decisionInfo.isReversal
+                    }
+                };
+            })
+        };
+    }
+
     endGame() {
         this.state = SessionState.GameOver;
         this.setPlayersIdle();
@@ -1027,6 +1054,7 @@ export class Session {
 
         // we haven't gotten to the first category yet, it needs to be introduced first
         this.readingCategoryIndex = -1;
+        this.clearPlayerClueDecisions();
         this.setPlayersIdle();
     }
 
@@ -1117,8 +1145,6 @@ export class Session {
     }
 
     selectClue(categoryIndex: number, clueIndex: number) {
-        this.clearPlayerClueDecisions();
-
         this.categoryIndex = categoryIndex;
         this.clueIndex = clueIndex;
 
@@ -1467,12 +1493,7 @@ export class Session {
 
         const clueResponse = responder.responses[PlayerResponseType.Clue];
 
-        try {
-            decision = await getClueDecision(currentClue, clueResponse);
-        }
-        catch (e) {
-            throw e;
-        }
+        decision = await getClueDecision(currentClue, clueResponse, this.name);
 
         const decisionDelayMs = minRevealTimeMs - Date.now();
         if (decisionDelayMs > 0) {
@@ -1498,7 +1519,7 @@ export class Session {
         }
 
         const clueValue = this.getClueValue(this.getCurrentClue(), responderID, decision);
-        const clueDecisionInfo = new TriviaClueDecisionInfo(currentCategory.id, currentCategory.name, currentClue, clueResponse, decision, clueValue);
+        const clueDecisionInfo = new TriviaClueDecisionInfo(currentCategory.name, currentClue, clueResponse, decision, clueValue);
 
         responder.clueDecisionInfo = clueDecisionInfo;
         this.getCurrentClue()?.updateClueDecision(responder);
@@ -1553,8 +1574,7 @@ export class Session {
 
         const newDecision = (responder.clueDecisionInfo.decision === TriviaClueDecision.Correct) ? TriviaClueDecision.Incorrect : TriviaClueDecision.Correct;
 
-        responder.clueDecisionInfo = new TriviaClueDecisionInfo(responder.clueDecisionInfo.categoryID,
-            responder.clueDecisionInfo.categoryName,
+        responder.clueDecisionInfo = new TriviaClueDecisionInfo(responder.clueDecisionInfo.categoryName,
             responder.clueDecisionInfo.clue,
             responder.clueDecisionInfo.response,
             newDecision, responder.clueDecisionInfo.clueValue, true);
@@ -1575,7 +1595,11 @@ export class Session {
                 break;
         }
 
-        this.getCurrentClue()?.updateClueDecision(responder);
+        // we may have already moved on to another clue
+        const clueID = responder.clueDecisionInfo.clue.id;
+        const decidedClue = this.triviaGame?.rounds.flatMap(round => round.categories).flatMap(category => category.clues).find(clue => clue.id === clueID);
+
+        decidedClue?.updateClueDecision(responder);
         this.updatePlayerScore(responderID, clueValue, newDecision, clueValueModifier);
 
         return true;

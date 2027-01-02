@@ -4,7 +4,7 @@
     "author": "Isaac Redlon",
     "scripts": {
         "build": "tsc && vite build",
-        "debug": "vite --mode offline"
+        "offline": "vite --mode offline"
     },
     "dependencies": {
         "@chakra-ui/icons": "^2.2.4",

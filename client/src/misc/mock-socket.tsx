@@ -14,6 +14,19 @@ import { HostServerSocket, PlayerSocket, ServerSocket } from "jparty-shared";
 // there's one hard-coded div in our index.html with this ID that we use to do all of the mock socket routing
 const MOCK_SOCKET_ELEMENT_ID = "mock-socket";
 
+const mockSocketListeners = new WeakMap<Function, EventListener>();
+
+// a handler always gets the same listener back. an event listener can only be removed by passing in the exact same function that was added
+function getMockSocketListener(handler: Function) {
+    let listener = mockSocketListeners.get(handler);
+    if (!listener) {
+        listener = ((event: CustomEvent) => handler(...event.detail.params)) as EventListener;
+        mockSocketListeners.set(handler, listener);
+    }
+
+    return listener;
+}
+
 export function addMockSocketEventHandler(event: ServerSocket | HostServerSocket | PlayerSocket, handler: Function) {
     if (!import.meta.env.VITE_OFFLINE) {
         return;
@@ -24,7 +37,7 @@ export function addMockSocketEventHandler(event: ServerSocket | HostServerSocket
         return;
     }
 
-    mockSocket.addEventListener(event, ((event: CustomEvent) => handler(...event.detail.params)) as EventListener);
+    mockSocket.addEventListener(event, getMockSocketListener(handler));
 }
 
 export function removeMockSocketEventHandler(event: ServerSocket | HostServerSocket | PlayerSocket, handler: Function) {
@@ -37,7 +50,7 @@ export function removeMockSocketEventHandler(event: ServerSocket | HostServerSoc
         return;
     }
 
-    mockSocket.removeEventListener(event, ((event: CustomEvent) => handler(...event.detail.params)) as EventListener);
+    mockSocket.removeEventListener(event, getMockSocketListener(handler));
 }
 
 export function emitMockSocketEvent(event: ServerSocket | HostServerSocket, ...args: any[]) {

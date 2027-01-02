@@ -4,8 +4,7 @@ import {
     DISPLAY_CORRECT_ANSWER_VOICE_LINES, FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES, FIRST_WAGER_BONUS_VOICE_LINES, getOrdinalString,
     getRandomChoiceNoRepeat, HostServerSocket,
     INTRODUCE_ALL_WAGER_CLUE_VOICE_LINES, INTRODUCE_CATEGORIES_VOICE_LINES, LAST_WAGER_BONUS_VOICE_LINES, LEADERBOARD_GAME_OVER_VOICE_LINES, LEADERBOARD_TYPE_DISPLAY_NAMES,
-    PROMPT_CLUE_SELECTION_VOICE_LINES, QUOTED_LETTER_CATEGORY_VOICE_LINES, QUOTED_MULTIPLE_CATEGORY_VOICE_LINES, QUOTED_OTHER_CATEGORY_VOICE_LINES,
-    QUOTED_WORD_CATEGORY_VOICE_LINES, READ_CLUE_SELECTION_VOICE_LINE, READ_FIRST_CATEGORY_NAME_VOICE_LINE, READ_LAST_CATEGORY_NAME_VOICE_LINES,
+    PROMPT_CLUE_SELECTION_VOICE_LINES, QUOTATION_GIMMICK_VOICE_LINES, READ_CLUE_SELECTION_VOICE_LINE, READ_FIRST_CATEGORY_NAME_VOICE_LINE, READ_LAST_CATEGORY_NAME_VOICE_LINES,
     READ_MIDDLE_CATEGORY_NAME_VOICE_LINES, REVEAL_ALL_WAGER_CATEGORY_VOICE_LINE, SECOND_WAGER_BONUS_VOICE_LINES, SESSION_ANNOUNCEMENT_VOICE_LINES,
     SessionAnnouncement, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, TriviaClueBonus,
     VoiceLineType, VoiceLineVariable, WELCOME_VOICE_LINES,
@@ -16,6 +15,7 @@ import { getSession } from "./session-utils.js";
 import { canUseModernVoice, preloadVoiceAudio } from "../api-requests/tts.js";
 import { io } from "../controller.js";
 import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { getQuotationGimmick } from "../misc/quotation-utils.js";
 import { formatSpokenVoiceLine, getQuotedCategoryTexts } from "../misc/text-utils.js";
 
 export function playAudio(sessionName: string, audioType: AudioType) {
@@ -27,18 +27,11 @@ export function playAudio(sessionName: string, audioType: AudioType) {
     io.to(Object.keys(session.hosts)).emit(HostServerSocket.PlayAudio, audioType);
 }
 
-function joinQuotedCategoryTexts(quotedTexts: string[]) {
-    if (quotedTexts.length <= 1) {
-        return quotedTexts[0] || "";
-    }
-
-    return `${quotedTexts.slice(0, -1).join(", ")} and ${quotedTexts[quotedTexts.length - 1]}`;
-}
-
 function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineType) {
     let voiceLine: string = "";
 
-    const readingCategoryName = session.getCurrentRound()?.categories[session.readingCategoryIndex]?.name;
+    const readingCategory = session.getCurrentRound()?.categories[session.readingCategoryIndex];
+    const readingCategoryName = readingCategory?.name;
 
     switch (type) {
         case VoiceLineType.IntroduceCategories:
@@ -68,22 +61,13 @@ function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineTy
                     voiceLine = getRandomChoiceNoRepeat(READ_MIDDLE_CATEGORY_NAME_VOICE_LINES);
                 }
 
-                const quotedTexts = getQuotedCategoryTexts(readingCategoryName || "");
-                if (quotedTexts.length > 1) {
-                    voiceLine += `. ${getRandomChoiceNoRepeat(QUOTED_MULTIPLE_CATEGORY_VOICE_LINES)}`;
+                if (readingCategory && getQuotedCategoryTexts(readingCategory.name).length) {
+                    const { gimmick, text } = getQuotationGimmick(readingCategory);
+                    const gimmickVoiceLine = getRandomChoiceNoRepeat(QUOTATION_GIMMICK_VOICE_LINES[gimmick]);
+                    voiceLine += `. ${gimmickVoiceLine.replace(VoiceLineVariable.QuotedCategoryText, text)}`;
                 }
-                else if (quotedTexts.length === 1) {
-                    const quotedText = quotedTexts[0];
-
-                    if (/^[a-z]$/i.test(quotedText)) {
-                        voiceLine += `. ${getRandomChoiceNoRepeat(QUOTED_LETTER_CATEGORY_VOICE_LINES)}`;
-                    }
-                    else if (/^[a-z]+$/i.test(quotedText)) {
-                        voiceLine += `. ${getRandomChoiceNoRepeat(QUOTED_WORD_CATEGORY_VOICE_LINES)}`;
-                    }
-                    else {
-                        voiceLine += `. ${getRandomChoiceNoRepeat(QUOTED_OTHER_CATEGORY_VOICE_LINES)}`;
-                    }
+                else if (readingCategory?.rule) {
+                    voiceLine += `. ${readingCategory.rule}`;
                 }
             }
             break;
@@ -140,6 +124,9 @@ function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineTy
                 else if (session.hasNewClueSelector() || keptControlAfterWagerBonus) {
                     voiceLine = getRandomChoiceNoRepeat(session.isFirstClueSelection() ?
                         FIRST_PROMPT_CLUE_SELECTION_VOICE_LINES : PROMPT_CLUE_SELECTION_VOICE_LINES);
+                }
+                else {
+                    debugLog(LogCategory.Voice, "early out. the clue selector hasn't changed", LogVerbosity.Verbose);
                 }
             }
             break;
@@ -208,11 +195,6 @@ function buildVoiceLine(sessionName: string, session: Session, type: VoiceLineTy
 
     if (readingCategoryName) {
         voiceLine = voiceLine.replace(VoiceLineVariable.ReadingCategoryName, readingCategoryName);
-
-        const quotedTexts = getQuotedCategoryTexts(readingCategoryName);
-        if (quotedTexts.length) {
-            voiceLine = voiceLine.replace(VoiceLineVariable.QuotedCategoryText, joinQuotedCategoryTexts(quotedTexts));
-        }
     }
 
     const categoryName = session.getCurrentCategory()?.name;
@@ -268,7 +250,6 @@ export function playVoiceLine(sessionName: string, type: VoiceLineType, delayMs:
 
     const voiceLine = buildVoiceLine(sessionName, session, type);
     if (!voiceLine) {
-        debugLog(LogCategory.Voice, "early out. no valid voice line", LogVerbosity.Verbose);
         return;
     }
 

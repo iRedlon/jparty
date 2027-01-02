@@ -3,7 +3,7 @@ import { TriviaClueBonus, TriviaGameDifficulty, TriviaRoundType } from "./trivia
 import { getEnumKeys } from "./utils";
 
 export class TriviaGameSettings {
-    static MIN_CLUE_YEAR = 1983;
+    static MIN_CLUE_YEAR = 1984;
     static MAX_CLUE_YEAR = 2026;
 
     static MIN_BUZZ_WINDOW_DURATION_SEC = 1;

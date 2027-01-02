@@ -88,7 +88,6 @@ export default function HostLayout() {
         addMockSocketEventHandler(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
         addMockSocketEventHandler(ServerSocket.StartTimeout, handleStartTimeout);
         addMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
-        addMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
 
         return () => {
             socket.off(HostServerSocket.UpdateLeaderboardPlayers, handleUpdateLeaderboardPlayers);
@@ -118,7 +117,6 @@ export default function HostLayout() {
             removeMockSocketEventHandler(HostServerSocket.UpdateGamePreview, handleUpdateGamePreview);
             removeMockSocketEventHandler(ServerSocket.StartTimeout, handleStartTimeout);
             removeMockSocketEventHandler(ServerSocket.UpdateSessionState, handleUpdateSessionState);
-            removeMockSocketEventHandler(HostServerSocket.UpdateReadingCategoryIndex, handleUpdateReadingCategoryIndex);
         }
     }, []);
 

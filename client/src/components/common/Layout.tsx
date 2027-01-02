@@ -1,7 +1,7 @@
 
 import {
     AttemptReconnectResult, ClientSocket, cloneSessionPlayers, HostServerSocket, HostSocket, Player, PlayerResponses,
-    ReservedEvent, ServerSocket, SessionPlayers, SessionState, SessionUpdate, Signatures, SignatureVersions, SocketID, TriviaClue, TriviaRound
+    ReservedEvent, ServerSocket, SessionPlayers, SessionState, SessionUpdate, Signatures, SocketID, TriviaClue, TriviaRound
 } from "jparty-shared";
 import { ComponentType, createContext, useEffect, useMemo, useRef, useState } from "react";
 import { isMobile } from "react-device-detect";
@@ -31,25 +31,9 @@ interface LayoutContextData {
 
 export const LayoutContext = createContext<LayoutContextData>({} as any);
 
-const MAX_SCREEN_LOAD_ATTEMPTS = 3;
-const SCREEN_LOAD_RETRY_DELAY_MS = 1000;
-
 async function loadScreen(isPlayer: boolean): Promise<ComponentType> {
-    for (let attempt = 1; ; attempt++) {
-        try {
-            const screen = isPlayer ? await import("../player/PlayerLayout") : await import("../host/HostLayout");
-            return screen.default;
-        }
-        catch (e) {
-            console.error(e);
-
-            if (attempt >= MAX_SCREEN_LOAD_ATTEMPTS) {
-                location.reload();
-            }
-
-            await new Promise(resolve => setTimeout(resolve, SCREEN_LOAD_RETRY_DELAY_MS));
-        }
-    }
+    const screen = isPlayer ? await import("../player/PlayerLayout") : await import("../host/HostLayout");
+    return screen.default;
 }
 
 export default function Layout() {
@@ -75,10 +59,8 @@ export default function Layout() {
     const requestedHostSessionRef = useRef(false);
 
     const isPlayerRef = useRef(isPlayer);
-    const signaturesRef = useRef(signatures);
     const sessionStateRef = useRef(sessionState);
     isPlayerRef.current = isPlayer;
-    signaturesRef.current = signatures;
     sessionStateRef.current = sessionState;
 
     useEffect(() => {
@@ -139,7 +121,9 @@ export default function Layout() {
         }
 
         const isPlayerScreen = !!isPlayer;
-        loadScreen(isPlayerScreen).then(Screen => (isPlayerScreen ? setPlayerScreen : setHostScreen)({ Screen: Screen }));
+        loadScreen(isPlayerScreen)
+            .then(Screen => (isPlayerScreen ? setPlayerScreen : setHostScreen)({ Screen: Screen }))
+            .catch(() => location.reload());
     }, [isPlayer]);
 
     // the server sends us everything as soon as we introduce ourselves. so don't do that until our screen is here, and listening for it
@@ -178,13 +162,7 @@ export default function Layout() {
         }
 
         if (localStorage[LocalStorageKey.SessionName]) {
-            // let the server know which signatures we have, so it doesn't need to send them again
-            const signatureVersions: SignatureVersions = {};
-            for (const publicID in signaturesRef.current) {
-                signatureVersions[publicID] = signaturesRef.current[publicID].version;
-            }
-
-            socket.emit(ClientSocket.AttemptReconnect, localStorage[LocalStorageKey.SessionName], getClientID(), signatureVersions, (result: AttemptReconnectResult) => {
+            socket.emit(ClientSocket.AttemptReconnect, localStorage[LocalStorageKey.SessionName], getClientID(), (result: AttemptReconnectResult) => {
                 switch (result) {
                     case AttemptReconnectResult.StaleSession:
                     case AttemptReconnectResult.InvalidClientID:
@@ -307,7 +285,7 @@ export default function Layout() {
         const signedSessionPlayers = cloneSessionPlayers(sessionPlayers);
 
         for (const player of Object.values(signedSessionPlayers)) {
-            player.signatureImageBase64 = signatures[player.publicID]?.imageBase64 || player.signatureImageBase64;
+            player.signatureImageBase64 = signatures[player.publicID] || player.signatureImageBase64;
         }
 
         const ownPlayer = signedSessionPlayers[getOwnPlayerID(signedSessionPlayers) || ""];

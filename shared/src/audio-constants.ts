@@ -135,29 +135,47 @@ export const READ_LAST_CATEGORY_NAME_VOICE_LINES = [
     `and the last will be: "${VoiceLineVariable.ReadingCategoryName}".`
 ];
 
-export const QUOTED_WORD_CATEGORY_VOICE_LINES = [
-    `All of the answers in that category will contain the word "${VoiceLineVariable.QuotedCategoryText}".`,
-    `Each answer in that category will contain the word "${VoiceLineVariable.QuotedCategoryText}".`,
-    `Every answer there will have the word "${VoiceLineVariable.QuotedCategoryText}" in it.`
-];
+export enum QuotationGimmick {
+    StartsWith,
+    EndsWith,
+    Contains,
+    WordStartsWith,
+    Initials,
+    Unknown
+}
 
-export const QUOTED_LETTER_CATEGORY_VOICE_LINES = [
-    `All of the answers in that category will start with the letter "${VoiceLineVariable.QuotedCategoryText}".`,
-    `Each answer in that category will start with the letter "${VoiceLineVariable.QuotedCategoryText}".`,
-    `Every answer there will begin with the letter "${VoiceLineVariable.QuotedCategoryText}".`
-];
-
-export const QUOTED_OTHER_CATEGORY_VOICE_LINES = [
-    `Note that "${VoiceLineVariable.QuotedCategoryText}" is in quotations.`,
-    `Keep in mind that "${VoiceLineVariable.QuotedCategoryText}" is in quotations.`,
-    `"${VoiceLineVariable.QuotedCategoryText}" is in quotations there.`
-];
-
-export const QUOTED_MULTIPLE_CATEGORY_VOICE_LINES = [
-    `Notice the "${VoiceLineVariable.QuotedCategoryText}" in quotations.`,
-    `Note that the "${VoiceLineVariable.QuotedCategoryText}" are each in quotations.`,
-    `Keep in mind that the "${VoiceLineVariable.QuotedCategoryText}" are in quotations there.`
-];
+export const QUOTATION_GIMMICK_VOICE_LINES: Record<QuotationGimmick, string[]> = {
+    [QuotationGimmick.StartsWith]: [
+        `All of the answers in that category will start with ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Each answer in that category will start with ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Every answer there will start with ${VoiceLineVariable.QuotedCategoryText}.`
+    ],
+    [QuotationGimmick.EndsWith]: [
+        `All of the answers in that category will end with ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Each answer in that category will end with ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Every answer there will end with ${VoiceLineVariable.QuotedCategoryText}.`
+    ],
+    [QuotationGimmick.Contains]: [
+        `All of the answers in that category will contain ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Each answer in that category will contain ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Every answer there will contain ${VoiceLineVariable.QuotedCategoryText}.`
+    ],
+    [QuotationGimmick.WordStartsWith]: [
+        `All of the answers in that category will have a word that starts with ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Each answer in that category will have a word that starts with ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Every answer there will have a word that starts with ${VoiceLineVariable.QuotedCategoryText}.`
+    ],
+    [QuotationGimmick.Initials]: [
+        `All of the answers in that category will have the initials ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Each answer in that category will have the initials ${VoiceLineVariable.QuotedCategoryText}.`,
+        `${VoiceLineVariable.QuotedCategoryText} will be the initials of every answer there.`
+    ],
+    [QuotationGimmick.Unknown]: [
+        `Note the quotations around ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Keep in mind the quotations around ${VoiceLineVariable.QuotedCategoryText}.`,
+        `Notice that there are quotations around ${VoiceLineVariable.QuotedCategoryText}.`
+    ]
+};
 
 export const SESSION_ANNOUNCEMENT_VOICE_LINES: Record<SessionAnnouncement, string[]> = {
     [SessionAnnouncement.StartGame]: [

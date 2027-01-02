@@ -3,19 +3,21 @@
     "version": "1.2.0",
     "author": "Isaac Redlon",
     "type": "module",
-    "heroku-run-build-script": true,
     "scripts": {
         "postinstall": "cd client && npm install",
         "build": "tsc",
         "heroku-postbuild": "npm run build && cd client && npm run build",
         "build-all": "npm run heroku-postbuild",
         "debug": "cross-env DEBUG_MODE=true npx tsx ./build/server/controller.js",
+        "watch": "cross-env DEBUG_MODE=true npx tsx watch ./server/controller.ts",
         "prod": "npx tsx ./build/server/controller.js",
-        "update-trivia-db": "npx tsx ./server/api-requests/trivia-db-utils.ts 2026 --write"
+        "update-trivia-db": "npx tsx ./server/api-requests/trivia-db-utils.ts 2026",
+        "update-trivia-db-write": "npm run update-trivia-db -- --write"
     },
     "dependencies": {
         "@types/compression": "^1.8.1",
         "@types/express": "^5.0.6",
+        "@types/he": "^1.2.3",
         "@types/node": "^26.6.12",
         "@types/nodemailer": "^8.0.2",
         "clean-text-utils": "^1.3.0",
@@ -23,6 +25,7 @@
         "cross-env": "^10.1.0",
         "dotenv": "^18.0.10",
         "express": "^5.3.0",
+        "he": "^2.0.0",
         "jparty-shared": "file:./shared",
         "mongodb": "^8.0.0",
         "no-profanity": "^1.5.1",

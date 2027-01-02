@@ -15,36 +15,25 @@ import {
 import {
   ClientSocket,
   Feedback,
-  FeedbackType,
 } from "jparty-shared";
-import { useContext, useState } from "react";
+import { useState } from "react";
 
-import { LayoutContext } from "./Layout";
 import { socket } from "../../misc/socket";
 import {
   KNOWN_ISSUES_LINK,
 } from "../../misc/ui-constants";
 
 export default function MenuPanel_Feedback() {
-  const context = useContext(LayoutContext);
-  const [feedbackType, setFeedbackType] = useState(FeedbackType.Bug);
   const [feedbackMessage, setFeedbackMessage] = useState("");
-  const [feedbackCategoryIndex, setFeedbackCategoryIndex] = useState(-1);
 
   const emitSubmitFeedback = () => {
-    const category = context.triviaRound?.categories[feedbackCategoryIndex];
-
     const feedback: Feedback = {
-      type: feedbackType,
       message: feedbackMessage,
-      category: category,
     };
 
     socket.emit(ClientSocket.SubmitFeedback, feedback);
 
-    setFeedbackType(FeedbackType.Bug);
     setFeedbackMessage("");
-    setFeedbackCategoryIndex(-1);
   };
 
   const panelBg = useColorModeValue("gray.50", "whiteAlpha.50");
@@ -100,48 +89,6 @@ export default function MenuPanel_Feedback() {
 
             <Box px={{ base: 4, md: 5 }} py={{ base: 4, md: 5 }}>
               <Stack spacing={4}>
-                {/* <Select
-                  id={"feedback-type"}
-                  value={feedbackType}
-                  onChange={(e) => setFeedbackType(parseInt(e.target.value))}
-                  bg={inputBg}
-                  borderColor={borderColor}
-                  borderRadius="lg"
-                  focusBorderColor="blue.400"
-                >
-                  {getEnumKeys(FeedbackType).map((_) => {
-                    const type: FeedbackType = parseInt(_);
-                    return (
-                      <option key={type} value={type}>
-                        {FEEDBACK_TYPE_DISPLAY_NAMES[type]}
-                      </option>
-                    );
-                  })}
-                </Select>
-
-                <Select
-                  id={"feedback-category-index"}
-                  value={feedbackCategoryIndex}
-                  onChange={(e) =>
-                    setFeedbackCategoryIndex(parseInt(e.target.value))
-                  }
-                  placeholder={"(optional) specify a category"}
-                  bg={inputBg}
-                  borderColor={borderColor}
-                  borderRadius="lg"
-                  focusBorderColor="blue.400"
-                >
-                  {context.triviaRound?.categories.map(
-                    (category: TriviaCategory, index: number) => {
-                      return (
-                        <option key={index} value={index}>
-                          {category.name}
-                        </option>
-                      );
-                    }
-                  )}
-                </Select> */}
-
                 <Textarea
                   id={"feedback-text"}
                   placeholder={"Report a bug, share your opinion, etc."}

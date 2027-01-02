@@ -1,11 +1,12 @@
 
 import {
     ActionResult, AudioType, HostServerSocket, PlayerResponseType, PlayerSocket, PlayerSocketCallback, PlayerState, ServerSocket, ServerSocketMessage,
-    SessionAnnouncement, SessionState, SessionTimeoutType, SocketID, TriviaClueBonus, TriviaClueDecision, VoiceLineType
+    SessionAnnouncement, SessionState, SessionTimeoutType, SignatureStroke, SocketID, TriviaClueBonus, TriviaClueDecision, VoiceLineType
 } from "jparty-shared";
 import { Socket } from "socket.io";
 
 import { playAudio, playVoiceLine, preloadClueVoiceLine } from "./audio.js";
+import { generateGamePreview } from "./handle-host-event.js";
 import { Session } from "./session.js";
 import { TelemetryEvent, sendPlayerPlayedEvent, sendTelemetryEvent } from "../misc/telemetry.js";
 import {
@@ -14,13 +15,15 @@ import {
     startPositionChangeAnimation, startTimeout, stopTimeout, updateLeaderboard
 } from "./session-utils.js";
 import { io } from "../controller.js";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { debugLog, LogCategory, LogVerbosity } from "../misc/log.js";
 import { formatText, validatePlayerName } from "../misc/text-utils.js";
 
 // used any time we want to make sure a voice line waits for the end of a sound effect before starting
 const VOICE_DELAY_MS = 1000;
 const WAGER_BONUS_VOICE_DELAY_MS = 1250;
 const ALL_WAGER_VOICE_DELAY_MS = 1000;
+
+const ALL_WAGER_CLUE_DELAY_MS = 2000;
 
 // let the board get out of the way, so that we name a category just as it shows up on screen
 const CLUE_SELECTION_VOICE_DELAY_MS = 750;
@@ -102,6 +105,31 @@ function handleUpdateSignature(socket: Socket, sessionName: string, imageBase64:
     return true;
 }
 
+function handleUpdateSignatureStroke(socket: Socket, sessionName: string, stroke: SignatureStroke) {
+    let session = getSession(sessionName);
+    const player = session?.players[socket.id];
+    if (!session || !player) {
+        return;
+    }
+
+    io.to(Object.keys(session.hosts)).volatile.emit(HostServerSocket.UpdateSignatureStroke, player.publicID, stroke);
+}
+
+async function handleGenerateGamePreview(socket: Socket, sessionName: string) {
+    let session = getSession(sessionName);
+    if (!session || (session.state !== SessionState.Lobby)) {
+        return false;
+    }
+
+    // every player can do this, so don't let them interrupt each other
+    if (session.pendingTriviaGame) {
+        return false;
+    }
+
+    await generateGamePreview(socket, sessionName);
+    return true;
+}
+
 async function handleStartGame(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
     if (!session || (session.state !== SessionState.Lobby)) {
@@ -130,6 +158,8 @@ async function handleStartGame(socket: Socket, sessionName: string) {
 
     session.gameStartTimeMs = Date.now();
     session.gameCount++;
+
+    debugLog(LogCategory.Session, `started game #${session.gameCount} with ${session.getConnectedPlayerIDs().length} player(s) in session: ${sessionName}`, LogVerbosity.Normal);
 
     sendTelemetryEvent(TelemetryEvent.GameStarted, sessionName, {
         num_players: session.getConnectedPlayerIDs().length,
@@ -232,11 +262,16 @@ function readClue(sessionName: string) {
     // turn off the client timer while we wait for the clue to be read aloud
     io.in(sessionName).emit(ServerSocket.StopTimeout);
 
-    session.readClue();
-    emitStateUpdate(sessionName);
+    const readClueAloud = () => {
+        let session = getSession(sessionName);
+        if (!session) {
+            return;
+        }
 
-    const readClueAloud = (voiceDelayMs: number = 0) => {
-        playVoiceLine(sessionName, VoiceLineType.ReadClue, voiceDelayMs);
+        session.readClue();
+        emitStateUpdate(sessionName);
+
+        playVoiceLine(sessionName, VoiceLineType.ReadClue);
 
         startTimeout(sessionName, SessionTimeoutType.ReadingClue, () => {
             let session = getSession(sessionName);
@@ -256,19 +291,25 @@ function readClue(sessionName: string) {
         });
     }
 
-    if (session.getCurrentClue()?.bonus === TriviaClueBonus.AllWager) {
+    const clue = session.getCurrentClue();
+
+    if (clue?.bonus === TriviaClueBonus.AllWager) {
+        // hosts don't display the clue in this state, so it stays hidden until its sound effect is over
+        session.readClueSelection();
+        emitStateUpdate(sessionName);
+
         playVoiceLine(sessionName, VoiceLineType.IntroduceAllWagerClue);
 
-        startTimeout(sessionName, SessionTimeoutType.ReadingClue, () => {
-            let session = getSession(sessionName);
-            if (!session) {
-                return;
-            }
-
-            session.stopTimeout(SessionTimeoutType.ReadingClue);
-
+        startTimeout(sessionName, SessionTimeoutType.ReadingClueSelection, () => {
+            stopTimeout(sessionName, SessionTimeoutType.ReadingClueSelection);
             playAudio(sessionName, AudioType.AllWagerCategoryRevealed);
-            readClueAloud(ALL_WAGER_VOICE_DELAY_MS);
+
+            setTimeout(() => {
+                let session = getSession(sessionName);
+                if (session && (session.state === SessionState.ReadingClueSelection) && (session.getCurrentClue() === clue)) {
+                    readClueAloud();
+                }
+            }, ALL_WAGER_CLUE_DELAY_MS);
         });
     }
     else {
@@ -355,11 +396,14 @@ function handleSelectClue(socket: Socket, sessionName: string, categoryIndex: nu
         return false;
     }
 
+    // a clue that we select automatically doesn't do this. otherwise, players might not get a chance to reverse the decisions before it
+    session.clearPlayerClueDecisions();
+
     selectClue(sessionName, socket.id, categoryIndex, clueIndex);
     return true;
 }
 
-function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: number, clueIndex: number) {
+export function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: number, clueIndex: number) {
     let session = getSession(sessionName);
     if (!session) {
         return;
@@ -408,6 +452,8 @@ function selectClue(sessionName: string, selectorID: SocketID, categoryIndex: nu
                         if (!session) {
                             return;
                         }
+
+                        session.clearPlayerClueDecisions();
 
                         const solventPlayerIDs = session.getSolventPlayerIDs();
 
@@ -693,10 +739,10 @@ async function recursiveRevealClueDecision(sessionName: string, showCorrectAnswe
 
     const responderID = session.findUndecidedResponderID();
 
-    debugLog(LogCategory.ClueDecision, `found undecided responder ID: ${responderID}`, LogVerbosity.Verbose);
+    debugLog(LogCategory.ClueDecision, `found undecided responder ID: ${responderID}`, LogVerbosity.VeryVerbose);
 
     if (!responderID) {
-        debugLog(LogCategory.ClueDecision, `done revealing clue decisions`, LogVerbosity.Verbose);
+        debugLog(LogCategory.ClueDecision, `done revealing clue decisions`, LogVerbosity.VeryVerbose);
 
         if (session.currentResponderIDs.length || session.getCurrentClue()?.isAllPlayClue()) {
             finishRevealClueDecision(sessionName, showCorrectAnswer);
@@ -768,7 +814,7 @@ async function recursiveRevealClueDecision(sessionName: string, showCorrectAnswe
         }
     }
 
-    debugLog(LogCategory.ClueDecision, `got clue decision: ${decision}. display correct answer?: ${showCorrectAnswer}`, LogVerbosity.Verbose);
+    debugLog(LogCategory.ClueDecision, `revealing clue decision: ${decision}. display correct answer?: ${showCorrectAnswer}`, LogVerbosity.VeryVerbose);
 
     startTimeout(sessionName, SessionTimeoutType.ReadingClueDecision, () => recursiveRevealClueDecision(sessionName, showCorrectAnswer));
 }
@@ -821,13 +867,13 @@ function finishRevealClueDecision(sessionName: string, showCorrectAnswer: boolea
         }
     }
     else {
-        throw new Error(formatDebugLog(`failed to finish revealing clue decision. all play?: ${session.getCurrentClue()?.isAllPlayClue()}, display correct answer?: ${showCorrectAnswer}`));
+        throw new Error(`failed to finish revealing clue decision. all play?: ${session.getCurrentClue()?.isAllPlayClue()}, display correct answer?: ${showCorrectAnswer}`);
     }
 
     emitStateUpdate(sessionName);
 }
 
-async function finishRound(sessionName: string) {
+export async function finishRound(sessionName: string) {
     let session = getSession(sessionName);
     if (!session) {
         return;
@@ -851,6 +897,8 @@ async function finishRound(sessionName: string) {
 
     if (session.state === SessionState.GameOver) {
         announcement = SessionAnnouncement.GameOver;
+
+        debugLog(LogCategory.Session, `finished game #${session.gameCount} after ${session.getGameDurationSec()} seconds in session: ${sessionName}`, LogVerbosity.Normal);
 
         sendTelemetryEvent(TelemetryEvent.GameFinished, sessionName, {
             num_players: session.getConnectedPlayerIDs().length,
@@ -930,6 +978,8 @@ const handlers: Record<PlayerSocket, Function> = {
     [PlayerSocket.Connect]: handleConnect,
     [PlayerSocket.LeaveSession]: handleLeaveSession,
     [PlayerSocket.UpdateSignature]: handleUpdateSignature,
+    [PlayerSocket.UpdateSignatureStroke]: handleUpdateSignatureStroke,
+    [PlayerSocket.GenerateGamePreview]: handleGenerateGamePreview,
     [PlayerSocket.StartGame]: handleStartGame,
     [PlayerSocket.SelectClue]: handleSelectClue,
     [PlayerSocket.Buzz]: handleBuzz,
@@ -955,7 +1005,8 @@ export default function handlePlayerEvent(socket: Socket, event: PlayerSocket, .
 }
 
 const ACTIONS = [
-    PlayerSocket.StartGame, PlayerSocket.UpdateSignature, PlayerSocket.SelectClue, PlayerSocket.Buzz, PlayerSocket.SubmitResponse, PlayerSocket.VoteToReverseDecision
+    PlayerSocket.GenerateGamePreview, PlayerSocket.StartGame, PlayerSocket.UpdateSignature, PlayerSocket.SelectClue, PlayerSocket.Buzz,
+    PlayerSocket.SubmitResponse, PlayerSocket.VoteToReverseDecision
 ];
 const MAX_ACTION_RESULTS = 500;
 

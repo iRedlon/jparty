@@ -1,10 +1,10 @@
 
 import dotenv from "dotenv";
-import { NORMAL_GAME_SETTINGS, PARTY_GAME_SETTINGS, TriviaCategorySchema, TriviaClueDifficulty, TriviaFinalClueSchema } from "jparty-shared";
+import { TriviaCategorySchema, TriviaClueDifficulty, TriviaFinalClueSchema } from "jparty-shared";
 import { MongoClient } from "mongodb";
 
 import { getTestCategorySchema, getTestFinalClueSchema } from "./test-trivia-data";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log";
+import { debugLog, LogCategory, logError, LogVerbosity } from "../misc/log";
 
 dotenv.config({ quiet: true });
 
@@ -50,7 +50,7 @@ function getCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCl
 
             findCandidateCategoryIDs(minYear, maxYear, minRequiredCluesPerDifficulty)
                 .then(ids => { cachedEntry.idsPromise = Promise.resolve(ids); })
-                .catch(e => console.error(e));
+                .catch(e => logError(LogCategory.TriviaDatabase, "failed to refresh the category cache", e));
         }
 
         return cachedEntry.idsPromise;
@@ -63,61 +63,57 @@ function getCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCl
     return idsPromise;
 }
 
-// this is by far the slowest part of generating a game, so have it ready for the settings that almost every game uses
-export async function warmCategoryIDCache() {
-    if (!client) {
-        return;
-    }
-
-    try {
-        for (const { minClueYear, maxClueYear, roundSettings } of [NORMAL_GAME_SETTINGS, PARTY_GAME_SETTINGS]) {
-            const maxNumClues = Math.max(...roundSettings.map(settings => settings.numClues));
-
-            // the normal game only ever needs one clue of each difficulty. the party game is randomized, so it might need more than that
-            const maxRequiredCluesPerDifficulty = (roundSettings === NORMAL_GAME_SETTINGS.roundSettings) ? 1 : maxNumClues;
-
-            for (let minRequiredClues = 1; minRequiredClues <= maxRequiredCluesPerDifficulty; minRequiredClues++) {
-                await getCandidateCategoryIDs(minClueYear, maxClueYear, minRequiredClues);
-            }
-        }
-    }
-    catch (e) {
-        console.error(e);
-    }
+function getAirDateRange(minYear: number, maxYear: number) {
+    return { minAirDate: `${minYear}-01-01`, maxAirDate: `${maxYear}-12-31` };
 }
 
 async function findCandidateCategoryIDs(minYear: number, maxYear: number, minRequiredCluesPerDifficulty: number): Promise<any[]> {
     const db = client!.db(TRIVIA_DB_NAME);
     const categoryCollection = db.collection(CATEGORY_COLLECTION_NAME);
 
-    // build a filter to remove the clues from each difficulty that fall outside of the year range
-    let clueYearFilter: Record<string, Object> = {};
-    for (let difficulty = TriviaClueDifficulty.Easiest; difficulty <= TriviaClueDifficulty.Hardest; difficulty++) {
-        clueYearFilter[`clues.${difficulty}`] = {
-            $filter: {
-                input: `$clues.${difficulty}`,
-                as: "clue",
-                cond: {
-                    $and: [
-                        { $gte: ["$$clue.year", minYear] },
-                        { $lte: ["$$clue.year", maxYear] }
-                    ]
-                }
+    const { minAirDate, maxAirDate } = getAirDateRange(minYear, maxYear);
+
+    const airingsInRange = {
+        $filter: {
+            input: "$airings",
+            as: "airing",
+            cond: {
+                $and: [
+                    { $gte: ["$$airing.air_date", minAirDate] },
+                    { $lte: ["$$airing.air_date", maxAirDate] }
+                ]
             }
         }
-    }
+    };
 
-    // build a filter to find categories that have enough clues at each difficulty to meet the specifications
-    let minRequiredCluesMatch: Record<string, Object> = {};
+    // build a filter to find categories that have enough usable clues at each difficulty to meet the specifications
+    let minRequiredCluesConditions: Object[] = [];
 
     for (let difficulty = TriviaClueDifficulty.Easiest; difficulty <= TriviaClueDifficulty.Hardest; difficulty++) {
-        // i.e. a difficulty level is sure to have at least 3 clues in it if there's an element in its 2nd array position
-        minRequiredCluesMatch[`clues.${difficulty}.${minRequiredCluesPerDifficulty - 1}`] = { $exists: true }
+        const numUsableClues = {
+            $sum: {
+                $map: {
+                    input: "$airings",
+                    as: "airing",
+                    in: {
+                        $size: {
+                            $filter: {
+                                input: "$$airing.clues",
+                                as: "clue",
+                                cond: { $and: [{ $eq: ["$$clue.difficulty", difficulty] }, { $ne: ["$$clue.media", true] }] }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+
+        minRequiredCluesConditions.push({ $gte: [numUsableClues, minRequiredCluesPerDifficulty] });
     }
 
     const docs = await categoryCollection.aggregate([
-        { $set: clueYearFilter },
-        { $match: minRequiredCluesMatch },
+        { $set: { airings: airingsInRange } },
+        { $match: { $expr: { $and: minRequiredCluesConditions } } },
         { $project: { _id: 1 } }
     ]).toArray();
 
@@ -134,6 +130,7 @@ export async function getRandomCategorySchema(minYear: number, maxYear: number, 
     const categoryCollection = db.collection(CATEGORY_COLLECTION_NAME);
 
     const minRequiredCluesPerDifficulty = getMinRequiredCluesPerDifficulty(clueDifficultyOrder);
+    const { minAirDate, maxAirDate } = getAirDateRange(minYear, maxYear);
 
     const candidateIDs = await getCandidateCategoryIDs(minYear, maxYear, minRequiredCluesPerDifficulty);
 
@@ -144,23 +141,15 @@ export async function getRandomCategorySchema(minYear: number, maxYear: number, 
             continue;
         }
 
-        let hasEnoughClues = true;
+        // clues that need a picture, video, or sound can't be played
+        categorySchema.airings = categorySchema.airings
+            .filter(({ air_date }) => (air_date >= minAirDate) && (air_date <= maxAirDate))
+            .map(airing => ({ ...airing, clues: airing.clues.filter(({ media }) => !media) }));
 
-        for (let difficulty = TriviaClueDifficulty.Easiest; difficulty <= TriviaClueDifficulty.Hardest; difficulty++) {
-            const filteredClues = (categorySchema.clues[difficulty] || []).filter(clue => (clue.year >= minYear) && (clue.year <= maxYear));
-            categorySchema.clues[difficulty] = filteredClues;
-
-            if (filteredClues.length < minRequiredCluesPerDifficulty) {
-                hasEnoughClues = false;
-            }
-        }
-
-        if (hasEnoughClues) {
-            return categorySchema;
-        }
+        return categorySchema;
     }
 
-    throw new Error(formatDebugLog("couldn't generate a category with those settings"));
+    throw new Error("couldn't generate a category with those settings");
 }
 
 export async function getRandomFinalClueSchema(minYear: number, maxYear: number) {
@@ -171,8 +160,10 @@ export async function getRandomFinalClueSchema(minYear: number, maxYear: number)
     const db = client.db(TRIVIA_DB_NAME);
     const finalClueCollection = db.collection(FINAL_CLUE_COLLECTION_NAME);
 
+    const { minAirDate, maxAirDate } = getAirDateRange(minYear, maxYear);
+
     const docs = await finalClueCollection.aggregate([
-        { $match: { year: { $gte: minYear, $lte: maxYear } } },
+        { $match: { air_date: { $gte: minAirDate, $lte: maxAirDate }, media: { $ne: true } } },
         { $sample: { size: 1 } }
     ]).toArray();
 

@@ -23,10 +23,6 @@ function subscribe(listener: () => void) {
     return () => { listeners.delete(listener); };
 }
 
-export function getActionWindow(timeoutType: SessionTimeoutType) {
-    return actionWindows[timeoutType];
-}
-
 // returns the latest window of this type, and whether or not it's open yet
 // "isPrompted" must only be true once the component is on screen and showing the player what they're waiting for. that's when we tell the server that we're ready
 export function useActionWindow(timeoutType: SessionTimeoutType, isPrompted: boolean): [ActionWindow | undefined, boolean] {

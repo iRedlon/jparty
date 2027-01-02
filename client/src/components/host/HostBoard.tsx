@@ -45,14 +45,6 @@ interface HostBoardProps {
 export default function HostBoard({ triviaRound, readingCategoryIndex }: HostBoardProps) {
     const context = useContext(LayoutContext);
 
-    // const onImFeelingLucky = () => {
-    //     if (!context.debugMode) {
-    //         return;
-    //     }
-
-    //     handleDebugCommand(DebugCommand.UpdateReadingCategoryIndex, readingCategoryIndex + 1);
-    // }
-
     const readingCategoryNames = context.sessionState === SessionState.ReadingCategoryNames;
     const numCategories = triviaRound.settings.numCategories;
     const numClues = triviaRound.settings.numClues;
@@ -79,16 +71,6 @@ export default function HostBoard({ triviaRound, readingCategoryIndex }: HostBoa
 
     return (
         <>
-            {/* {
-                context.debugMode && (
-                    <Button onClick={onImFeelingLucky} _hover={{ opacity: 1 }} colorScheme={"green"}
-                        position={"fixed"} top={"4em"} right={"1em"}>
-
-                        I'm Feeling Lucky
-                    </Button>
-                )
-            } */}
-
             <Flex>
                 {[...Array(numCategories)].map((_, categoryIndex) => {
                     const triviaCategory = triviaRound.categories[categoryIndex];

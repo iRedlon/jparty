@@ -3,7 +3,7 @@ import dotenv from "dotenv";
 import type { Request, Response } from "express";
 import { getModernVoice, TOSSUP_REVEAL_CLUE_DECISION_VOICE_LINES, VoiceLineType, VoiceType } from "jparty-shared";
 
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { LogCategory, logError } from "../misc/log.js";
 import { formatSpokenVoiceLine } from "../misc/text-utils.js";
 import type { Session } from "../session/session.js";
 import { getSession } from "../session/session-utils.js";
@@ -33,7 +33,7 @@ async function requestVoiceAudio(voiceType: VoiceType, voiceLine: string) {
     });
 
     if (!response.ok) {
-        throw new Error(formatDebugLog(`failed to fetch TTS audio: ${await response.text()}`));
+        throw new Error(`failed to fetch TTS audio: ${await response.text()}`);
     }
 
     const { audioContent } = await response.json() as { audioContent: string };
@@ -73,7 +73,7 @@ export function preloadVoiceAudio(session: Session, voiceLine: string) {
     session.preloadedVoiceAudio = preloadedVoiceAudio;
 
     preloadedVoiceAudio.audio.catch(e => {
-        debugLog(LogCategory.Voice, `failed to preload voice line: ${e}`, LogVerbosity.Normal);
+        logError(LogCategory.Voice, "failed to preload voice line", e, session.name);
 
         // try again when it's time to speak it
         if (session.preloadedVoiceAudio === preloadedVoiceAudio) {
@@ -113,7 +113,7 @@ export async function sendVoiceAudio(req: Request, res: Response) {
         res.type("audio/mpeg").send(await getVoiceAudio(session, voiceType, voiceLine));
     }
     catch (e) {
-        console.error(e);
+        logError(LogCategory.Voice, "failed to send voice audio", e, sessionName);
         res.sendStatus(502);
     }
 }

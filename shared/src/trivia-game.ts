@@ -1,6 +1,6 @@
 
 import { Player } from "./session-constants";
-import { TriviaClueBonus, TriviaClueDecision, TriviaClueDifficulty } from "./trivia-game-constants";
+import { TriviaClueBonus, TriviaClueDecision, TriviaClueDifficulty, TriviaSubtype } from "./trivia-game-constants";
 import { TriviaGameSettings, TriviaRoundSettings } from "./trivia-game-settings";
 
 export class TriviaGame {
@@ -93,25 +93,33 @@ export class TriviaCluePosition {
 
 // DO NOT TOUCH: mongo schema
 export interface TriviaCategorySchema {
-    id: number,
     name: string,
-    clues: Record<TriviaClueDifficulty, TriviaClueSchema[]>
+    airings: TriviaCategoryAiringSchema[]
+}
+
+// DO NOT TOUCH: mongo schema
+export interface TriviaCategoryAiringSchema {
+    id: string,
+    air_date: string,
+    subtype?: TriviaSubtype,
+    intro?: string,
+    clues: TriviaClueSchema[]
 }
 
 export class TriviaCategory {
-    id: number;
     name: string;
+    // how to play this category, in the host's own words
+    rule?: string;
     clues: TriviaClue[];
     completed?: boolean;
 
-    constructor(schema?: TriviaCategorySchema, completed?: boolean) {
+    constructor(name?: string, completed?: boolean) {
         // default constructor
-        if (schema === undefined) {
+        if (name === undefined) {
             return;
         }
 
-        this.id = schema.id;
-        this.name = schema.name;
+        this.name = name;
         this.clues = [];
         this.completed = completed;
     }
@@ -157,22 +165,23 @@ export class TriviaCategory {
 }
 
 // DO NOT TOUCH: mongo schema
-export interface TriviaClueSchema {
+export interface BaseClueSchema {
     id: number,
-    category_id: number,
     question: string,
     answer: string,
-    difficulty: number,
-    year: number
+    media?: boolean
 }
 
 // DO NOT TOUCH: mongo schema
-export interface TriviaFinalClueSchema {
-    id: number,
+export interface TriviaClueSchema extends BaseClueSchema {
+    difficulty: TriviaClueDifficulty
+}
+
+// DO NOT TOUCH: mongo schema
+export interface TriviaFinalClueSchema extends BaseClueSchema {
     category_name: string,
-    question: string,
-    answer: string,
-    year: number
+    air_date: string,
+    intro?: string
 }
 
 export class TriviaClue {
@@ -186,9 +195,9 @@ export class TriviaClue {
     completed?: boolean;
     correctClientIDs?: string[];
 
-    constructor(schema?: TriviaClueSchema, clueValueStep?: number, clueIndex?: number) {
+    constructor(schema?: BaseClueSchema, difficulty?: TriviaClueDifficulty, airDate?: string, clueValueStep?: number, clueIndex?: number) {
         // default constructor
-        if (schema === undefined || clueValueStep === undefined || clueIndex === undefined) {
+        if (schema === undefined || difficulty === undefined || airDate === undefined || clueValueStep === undefined || clueIndex === undefined) {
             return;
         }
 
@@ -196,8 +205,8 @@ export class TriviaClue {
         this.question = schema.question;
         this.answer = schema.answer;
         this.value = clueValueStep * (clueIndex + 1);
-        this.difficulty = schema.difficulty;
-        this.year = schema.year;
+        this.difficulty = difficulty;
+        this.year = parseInt(airDate.slice(0, 4));
         this.bonus = TriviaClueBonus.None;
     }
 
@@ -244,7 +253,6 @@ export class TriviaClue {
 }
 
 export class TriviaClueDecisionInfo {
-    categoryID: number;
     categoryName: string;
     clue: TriviaClue;
     response: string;
@@ -253,8 +261,7 @@ export class TriviaClueDecisionInfo {
     isReversal: boolean;
     reversalVoterIDs: string[];
 
-    constructor(categoryID: number, categoryName: string, clue: TriviaClue, response: string, decision: TriviaClueDecision, clueValue: number, isReversal: boolean = false) {
-        this.categoryID = categoryID;
+    constructor(categoryName: string, clue: TriviaClue, response: string, decision: TriviaClueDecision, clueValue: number, isReversal: boolean = false) {
         this.categoryName = categoryName;
         this.clue = TriviaClue.clone(clue);
         this.response = response;

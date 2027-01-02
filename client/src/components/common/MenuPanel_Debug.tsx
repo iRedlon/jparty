@@ -120,92 +120,94 @@ export default function MenuPanel_Debug({
                   </Stack>
                 </Box>
 
-                <Stack spacing={3}>
-                  <Button
-                    onClick={() =>
-                      handleDebugCommand(DebugCommand.PopulatePlaceholderData)
-                    }
-                    colorScheme="blue"
-                    variant="outline"
-                    borderRadius="lg"
-                  >
-                    Populate placeholder data
-                  </Button>
-
-                  <Box>
-                    <Text fontSize="sm" color={muted} mb={2}>
-                      Number of players
-                    </Text>
-                    <Select
-                      id={"debug-num-players-select"}
-                      value={Object.keys(context.sessionPlayers).length}
-                      borderRadius="lg"
-                      onChange={(e) =>
-                        handleDebugCommand(
-                          DebugCommand.UpdateNumPlayers,
-                          parseInt(e.target.value)
-                        )
+                {import.meta.env.VITE_OFFLINE && (
+                  <Stack spacing={3}>
+                    <Button
+                      onClick={() =>
+                        handleDebugCommand(DebugCommand.PopulatePlaceholderData)
                       }
+                      colorScheme="blue"
+                      variant="outline"
+                      borderRadius="lg"
                     >
-                      <option value={0} disabled>
-                        0
-                      </option>
-                      {Array.from({ length: MAX_NUM_PLACEHOLDER_PLAYERS }, (_, index) => (
-                        <option key={index + 1} value={index + 1}>
-                          {index + 1}
+                      Populate placeholder data
+                    </Button>
+
+                    <Box>
+                      <Text fontSize="sm" color={muted} mb={2}>
+                        Number of players
+                      </Text>
+                      <Select
+                        id={"debug-num-players-select"}
+                        value={Object.keys(context.sessionPlayers).length}
+                        borderRadius="lg"
+                        onChange={(e) =>
+                          handleDebugCommand(
+                            DebugCommand.UpdateNumPlayers,
+                            parseInt(e.target.value)
+                          )
+                        }
+                      >
+                        <option value={0} disabled>
+                          0
                         </option>
-                      ))}
-                    </Select>
-                  </Box>
-
-                  <Box>
-                    <Text fontSize="sm" color={muted} mb={2}>
-                      Session state
-                    </Text>
-                    {DebugSessionStateSelect(context.sessionState)}
-                  </Box>
-
-                  <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={3}>
-                    <Button
-                      onClick={() =>
-                        handleDebugCommand(DebugCommand.StartTimeout)
-                      }
-                      variant="outline"
-                      borderRadius="lg"
-                    >
-                      Start timeout
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        handleDebugCommand(DebugCommand.ShowAnnouncement)
-                      }
-                      variant="outline"
-                      borderRadius="lg"
-                    >
-                      Show announcement
-                    </Button>
-                    <Button
-                      onClick={() =>
-                        handleDebugCommand(DebugCommand.HideAnnouncement)
-                      }
-                      variant="outline"
-                      borderRadius="lg"
-                    >
-                      Hide announcement
-                    </Button>
-                  </SimpleGrid>
-
-                  {customDebugElement && (
-                    <Box
-                      borderWidth="1px"
-                      borderColor={borderColor}
-                      borderRadius="xl"
-                      p={4}
-                    >
-                      {customDebugElement}
+                        {Array.from({ length: MAX_NUM_PLACEHOLDER_PLAYERS }, (_, index) => (
+                          <option key={index + 1} value={index + 1}>
+                            {index + 1}
+                          </option>
+                        ))}
+                      </Select>
                     </Box>
-                  )}
-                </Stack>
+
+                    <Box>
+                      <Text fontSize="sm" color={muted} mb={2}>
+                        Session state
+                      </Text>
+                      {DebugSessionStateSelect(context.sessionState)}
+                    </Box>
+
+                    <SimpleGrid columns={{ base: 1, sm: 2 }} spacing={3}>
+                      <Button
+                        onClick={() =>
+                          handleDebugCommand(DebugCommand.StartTimeout)
+                        }
+                        variant="outline"
+                        borderRadius="lg"
+                      >
+                        Start timeout
+                      </Button>
+                      <Button
+                        onClick={() =>
+                          handleDebugCommand(DebugCommand.ShowAnnouncement)
+                        }
+                        variant="outline"
+                        borderRadius="lg"
+                      >
+                        Show announcement
+                      </Button>
+                      <Button
+                        onClick={() =>
+                          handleDebugCommand(DebugCommand.HideAnnouncement)
+                        }
+                        variant="outline"
+                        borderRadius="lg"
+                      >
+                        Hide announcement
+                      </Button>
+                    </SimpleGrid>
+
+                    {customDebugElement && (
+                      <Box
+                        borderWidth="1px"
+                        borderColor={borderColor}
+                        borderRadius="xl"
+                        p={4}
+                      >
+                        {customDebugElement}
+                      </Box>
+                    )}
+                  </Stack>
+                )}
               </Stack>
             </Box>
           </Box>

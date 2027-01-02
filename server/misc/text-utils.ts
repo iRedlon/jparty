@@ -41,8 +41,59 @@ export function formatText(text: string) {
     return text;
 }
 
+function formatUnit(amount: string, unit: string) {
+    return `${amount} ${unit}${(amount === "1") ? "" : "s"}`;
+}
+
+// replace symbols that formatText would otherwise lose, i.e. "8½" -> "8 1/2"
+export function spellOutSymbols(text: string) {
+    // "⅔", "²/3", and "⁴⁴/₁₀₀"
+    text = text.replace(/(\d?)([¼-¾⅐-⅞])/g, (_, digit, fraction) => `${digit && `${digit} `}${fraction.normalize("NFKD")}`);
+    text = text.replace(/(?<![a-z)])(\d?)([⁰¹²³⁴-⁹]+)(?=[/⁄][\d₀-₉])/gi, (_, digit, numerator) => `${digit && `${digit} `}${numerator.normalize("NFKD")}`);
+    text = text.replace(/⁄/g, "/");
+
+    // "º" and "⁰" are often used in place of a real degree sign
+    text = text.replace(/(\d+(?:[.,]\d+)*)\s?(?:[°º]|⁰(?![⁰¹²³⁴-⁹]))([\da-z]?)/gi, (_, amount, nextCharacter) => `${formatUnit(amount, "degree")}${nextCharacter && ` ${nextCharacter}`}`);
+    text = text.replace(/°/g, " degrees");
+
+    text = text.replace(/(\d+(?:[.,]\d+)*)\s?¢/g, (_, amount) => formatUnit(amount, "cent"));
+    text = text.replace(/([£€])\s?(\d+(?:[.,]\d+)*(?: (?:thousand|million|billion|trillion)\b)?)/gi, (_, symbol, amount) => formatUnit(amount, (symbol === "£") ? "pound" : "euro"));
+
+    text = text.replace(/(?<=\d\s*)×(?=\s*\d)/g, "x");
+    text = text.replace(/(?<=[\da-z])\s*÷\s*(?=[\da-z])/gi, " divided by ");
+    text = text.replace(/(?<=\S)\s*≠\s*(?=\S)/g, " not equal to ");
+    text = text.replace(/√\s*(?=[\da-z(])/gi, "square root of ");
+    text = text.replace(/(?<=[\da-z])π/gi, " π").replace(/π(?=[\da-z])/gi, "π ").replace(/π/g, "pi");
+
+    text = text.replace(/[‐‑−]/g, "-");
+
+    // "WALL•E" but not "M·A·S·H"
+    text = text.replace(/(?<=[a-z]{2})[•·](?=[a-z])/gi, "-");
+
+    text = text.replace(/(?<=\bI )[♥❤]/gi, "love");
+    text = text.replace(/[♥❤]/g, "heart");
+
+    // redacted text
+    text = text.replace(/█/g, "_");
+
+    return text;
+}
+
+// "mc²" -> "mc squared"
+function spellOutExponents(text: string) {
+    return text.replace(/(?<=[\da-z)])([⁰¹²³⁴-⁹]+)([\da-z(]?)/gi, (match, exponent, nextCharacter) => {
+        // a lone "¹" is a footnote
+        if (exponent === "¹") {
+            return match;
+        }
+
+        const spokenExponent = (exponent === "²") ? "squared" : (exponent === "³") ? "cubed" : `to the ${exponent.normalize("NFKD")}`;
+        return ` ${spokenExponent}${nextCharacter && ` ${nextCharacter}`}`;
+    });
+}
+
 export function formatClueResponse(response: string) {
-    return formatText(response).slice(0, MAX_RESPONSE_LENGTH);
+    return formatText(spellOutSymbols(response)).slice(0, MAX_RESPONSE_LENGTH);
 }
 
 // captures every quoted segment in a category name (i.e. `hollowed "ground"` -> ["ground"])
@@ -51,13 +102,13 @@ export function getQuotedCategoryTexts(categoryName: string) {
 }
 
 export function formatSpokenVoiceLine(text: string, type: VoiceLineType) {
-    text = formatText(text);
+    text = formatText(spellOutExponents(spellOutSymbols(text)));
 
     // quotation marks shouldn't be spoken or accidentally interrupt the voice's flow
     text = text.replace(/["“”]/g, "");
 
-    // "_____" should be spoken as "blank"
-    text = text.replace(/_+/g, "blank");
+    // "_____" should be spoken as "blank", and "q___t" as "q blank t"
+    text = text.replace(/(?<=([a-z\d])?)_+(?=([a-z\d])?)/gi, (_, before, after) => `${before ? " " : ""}blank${after ? " " : ""}`);
 
     // "...." shouldn't be spoken but rather, create a pause in speech. leave single periods alone, they could be part of something like "3.5" or "U.S."
     text = text.replace(/\.{2,}/g, ";");

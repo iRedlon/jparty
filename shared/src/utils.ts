@@ -74,10 +74,10 @@ export function getDateStamp() {
 }
 
 export function getTimeStamp() {
-    const pad = (n: any, s = 2) => (`${new Array(s).fill(0)}${n}`).slice(-s);
+    const pad = (n: number, s = 2) => `${n}`.padStart(s, "0");
     const d = new Date();
 
-    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}:${pad(d.getMilliseconds())}`;
+    return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(d.getMilliseconds(), 3)}`;
 }
 
 export function getOrdinalString(n: number) {

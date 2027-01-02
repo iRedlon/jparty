@@ -2,7 +2,7 @@
 import {
     AttemptReconnectResult, ClientSocket, ClientSocketCallback, getSortedSessionPlayerIDs, HostServerSocket, LeaderboardType,
     ServerSocket, ServerSocketMessage, SessionAnnouncement, SessionState, SessionTimeoutType, SessionUpdate,
-    Signatures, SignatureVersions, SocketID, TriviaGameSettingsPreset, VoiceLineType, VoiceType
+    Signatures, SocketID, TriviaGameSettingsPreset, VoiceLineType, VoiceType
 } from "jparty-shared";
 
 import { Socket } from "socket.io";
@@ -12,7 +12,7 @@ import { getClientPlayers, getClientTriviaClue, getClientTriviaRound } from "./c
 import { Session } from "./session.js";
 import { addNewLeaderboardPlayer, getLeaderboardPlayers, getLeaderboardStats, recordLeaderboardGameStats } from "../api-requests/leaderboard-db.js";
 import { io } from "../controller.js";
-import { debugLog, formatDebugLog, LogCategory, LogVerbosity } from "../misc/log.js";
+import { debugLog, LogCategory, logError, LogVerbosity } from "../misc/log.js";
 
 // don't let "the man" convince you that 1000 and 60 are magic numbers
 const SESSION_EXPIRATION_PERIOD_MS = 10 * 60 * 1000;
@@ -48,6 +48,8 @@ export function createSession(sessionName: string, hostID: string, clientID: str
         session.voiceType = VoiceType.ClassicMasculine;
     }
 
+    debugLog(LogCategory.Session, `created session: ${sessionName}`, LogVerbosity.Normal);
+
     return session;
 }
 
@@ -68,12 +70,14 @@ export function deleteSession(sessionName: string) {
 
     session.endGame();
     sessions.delete(sessionName);
+
+    debugLog(LogCategory.Session, `deleted session: ${sessionName} after ${session.getSessionDurationSec()} seconds and ${session.gameCount} game(s)`, LogVerbosity.Normal);
 }
 
 // whether connecting for the first time or re-connecting, update this client with all the game state it needs
 // if this is a re-connect, the goal is to put the client directly back into the flow of the game, as if they never left
 // this function is shared by both host and players. we also have seperate join handlers for host and player to do updates specifically for one or the other
-export function joinSession(socket: Socket, sessionName: string, signatureVersions: SignatureVersions = {}) {
+export function joinSession(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
     if (!session) {
         return;
@@ -104,16 +108,16 @@ export function joinSession(socket: Socket, sessionName: string, signatureVersio
     emitStateUpdate(session.name, socket);
 
     // signatures are by far the biggest thing we send, so they go last to make sure that nothing important is stuck waiting behind them
-    emitSignaturesUpdate(session.name, socket, signatureVersions);
+    emitSignaturesUpdate(session.name, socket);
 }
 
-export function joinSessionAsHost(socket: Socket, sessionName: string, signatureVersions?: SignatureVersions) {
+export function joinSessionAsHost(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
     if (!session) {
         return;
     }
 
-    joinSession(socket, sessionName, signatureVersions);
+    joinSession(socket, sessionName);
 
     socket.emit(HostServerSocket.UpdateVoiceType, session.voiceType, !process.env.GOOGLE_TTS_API_KEY /* modernVoicesDisabled */);
     socket.emit(HostServerSocket.UpdateVoiceSpeed, session.voiceSpeed);
@@ -145,17 +149,17 @@ export function joinSessionAsHost(socket: Socket, sessionName: string, signature
         socket.emit(HostServerSocket.UpdateNumSubmittedResponders, numSubmittedResponders, numResponders);
     }
 
-    debugLog(LogCategory.ClientConnection, `host socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.VeryVerbose);
+    debugLog(LogCategory.ClientConnection, `host socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.Verbose);
 }
 
-export function joinSessionAsPlayer(socket: Socket, sessionName: string, signatureVersions?: SignatureVersions) {
+export function joinSessionAsPlayer(socket: Socket, sessionName: string) {
     let session = getSession(sessionName);
     if (!session) {
         return;
     }
 
     session.updatePlayerNetwork(socket.id);
-    joinSession(socket, session.name, signatureVersions);
+    joinSession(socket, session.name);
 
     // if the session is waiting for a clue selection, and this newly joined player is the only one here... they need to select a clue
     if (!session.currentAnnouncement && (session.state === SessionState.PromptClueSelection) && (session.getConnectedPlayerIDs().length === 1)) {
@@ -173,7 +177,7 @@ export function joinSessionAsPlayer(socket: Socket, sessionName: string, signatu
     // this player's socket ID may have changed, so everyone else needs to hear about it too
     emitStateUpdate(session.name);
 
-    debugLog(LogCategory.ClientConnection, `player socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.VeryVerbose);
+    debugLog(LogCategory.ClientConnection, `player socket ID (${socket.id}) joined session: ${session.name}`, LogVerbosity.Verbose);
 }
 
 export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
@@ -208,7 +212,7 @@ export function handleDisconnect(socket: Socket, isLeaving: boolean = false) {
             session.disconnectHost(socket.id);
         }
 
-        debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}) disconnected from session: ${session.name}`, LogVerbosity.VeryVerbose);
+        debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}) disconnected from session: ${session.name}`, LogVerbosity.Verbose);
     }
     catch (e) {
         emitServerError(e, socket, sessionName);
@@ -252,7 +256,7 @@ function handlePlayerAway(sessionName: string, clientID: string) {
     }
 }
 
-export function handleAttemptReconnect(socket: Socket, sessionName: string, clientID: string, signatureVersions: SignatureVersions, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) {
+export function handleAttemptReconnect(socket: Socket, sessionName: string, clientID: string, callback: ClientSocketCallback[ClientSocket.AttemptReconnect]) {
     if (typeof callback !== "function") {
         return;
     }
@@ -260,8 +264,8 @@ export function handleAttemptReconnect(socket: Socket, sessionName: string, clie
     debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}), client ID (${clientID}), attempting to reconnect to session: ${sessionName}`, LogVerbosity.VeryVerbose);
 
     try {
-        const result = attemptReconnectInternal(socket, sessionName, clientID, signatureVersions || {});
-        debugLog(LogCategory.ClientConnection, `finished reconnection attempt with result: ${AttemptReconnectResult[result]}`, LogVerbosity.VeryVerbose);
+        const result = attemptReconnectInternal(socket, sessionName, clientID);
+        debugLog(LogCategory.ClientConnection, `socket ID (${socket.id}) finished reconnecting to session: ${sessionName} with result: ${AttemptReconnectResult[result]}`, LogVerbosity.Verbose);
         callback(result);
     }
     catch (e) {
@@ -269,7 +273,7 @@ export function handleAttemptReconnect(socket: Socket, sessionName: string, clie
     }
 }
 
-function attemptReconnectInternal(socket: Socket, sessionName: string, clientID: string, signatureVersions: SignatureVersions) {
+function attemptReconnectInternal(socket: Socket, sessionName: string, clientID: string) {
     let session = getSession(sessionName);
     if (!session) {
         return AttemptReconnectResult.StaleSession;
@@ -279,15 +283,15 @@ function attemptReconnectInternal(socket: Socket, sessionName: string, clientID:
     const hostResult = session.attemptReconnectHost(socket.id, clientID);
 
     if ((hostResult === AttemptReconnectResult.HostSuccess) || (hostResult === AttemptReconnectResult.AlreadyConnected)) {
-        joinSessionAsHost(socket, sessionName, signatureVersions);
+        joinSessionAsHost(socket, sessionName);
         return hostResult;
     }
 
     // this client wasn't a host... maybe they're a player. if not, then it turns out they were neither!
-    return attemptReconnectPlayer(socket, sessionName, clientID, signatureVersions);
+    return attemptReconnectPlayer(socket, sessionName, clientID);
 }
 
-export function attemptReconnectPlayer(socket: Socket, sessionName: string, clientID: string, signatureVersions: SignatureVersions = {}) {
+export function attemptReconnectPlayer(socket: Socket, sessionName: string, clientID: string) {
     let session = getSession(sessionName);
     if (!session) {
         return AttemptReconnectResult.StaleSession;
@@ -301,11 +305,11 @@ export function attemptReconnectPlayer(socket: Socket, sessionName: string, clie
             io.sockets.sockets.get(oldPlayerID)?.disconnect(true);
         }
 
-        joinSessionAsPlayer(socket, sessionName, signatureVersions);
+        joinSessionAsPlayer(socket, sessionName);
     }
     else if (result === AttemptReconnectResult.AlreadyConnected) {
         session.updatePlayerNetwork(socket.id);
-        joinSession(socket, sessionName, signatureVersions);
+        joinSession(socket, sessionName);
     }
 
     return result;
@@ -352,28 +356,14 @@ export async function updateLeaderboard(sessionName: string) {
         .filter(player => player.qualifiesForLeaderboard())
         .map(player => ({ player: player, name: player.name, score: player.score }));
 
-    const finishedGame = session.triviaGame;
-    const isSameGame = () => (getSession(sessionName) === session) && (session.triviaGame === finishedGame);
-
     const addLeaderboardPlayers = async () => {
         // these need to be added one at a time, from highest to lowest score, so that nobody claims a spot that's about to be taken from them
         for (const { player, name, score } of leaderboardPlayers) {
-            const claimedSpot = await addNewLeaderboardPlayer(name, score, sessionName);
-
-            if (isSameGame()) {
-                player.claimedLeaderboardSpot = claimedSpot;
-            }
+            player.claimedLeaderboardSpot = await addNewLeaderboardPlayer(name, score, sessionName);
         }
     }
 
-    const updatePromise = Promise.all([recordLeaderboardGameStats(moneyEarned), addLeaderboardPlayers()])
-        .then(() => {
-            // if this took too long, the scoreboard is already on screen
-            if (isSameGame() && (session.state === SessionState.GameOver)) {
-                emitStateUpdate(sessionName);
-            }
-        })
-        .catch(e => console.error(e));
+    const updatePromise = Promise.all([recordLeaderboardGameStats(moneyEarned), addLeaderboardPlayers()]).catch(e => logError(LogCategory.Leaderboard, "failed to update leaderboards", e, sessionName));
 
     let timeout;
     await Promise.race([updatePromise, new Promise(resolve => timeout = setTimeout(resolve, MAX_LEADERBOARD_UPDATE_WAIT_MS))]);
@@ -585,8 +575,7 @@ export function emitStateUpdate(sessionName: string, socket?: Socket) {
     }
 }
 
-// send a client every signature that it doesn't already have
-export function emitSignaturesUpdate(sessionName: string, socket: Socket, signatureVersions: SignatureVersions) {
+export function emitSignaturesUpdate(sessionName: string, socket: Socket) {
     let session = getSession(sessionName);
     if (!session) {
         return;
@@ -594,14 +583,13 @@ export function emitSignaturesUpdate(sessionName: string, socket: Socket, signat
 
     const signatures: Signatures = {};
     for (const player of Object.values(session.players)) {
-        if (player.signatureVersion && (player.signatureVersion !== signatureVersions[player.publicID])) {
-            signatures[player.publicID] = { version: player.signatureVersion, imageBase64: player.signatureImageBase64 };
+        if (player.signatureImageBase64) {
+            signatures[player.publicID] = player.signatureImageBase64;
         }
     }
 
     // nobody but the player who drew a signature needs its canvas path, which allows them to keep editing it
-    const player = session.players[socket.id];
-    const canvasPath = (player && signatures[player.publicID]) ? player.signatureCanvasPath : undefined;
+    const canvasPath = session.players[socket.id]?.signatureCanvasPath;
 
     if (Object.keys(signatures).length) {
         socket.emit(ServerSocket.UpdateSignatures, signatures, canvasPath);
@@ -620,7 +608,7 @@ export function broadcastSignature(sessionName: string, playerID: SocketID) {
         return;
     }
 
-    const signatures: Signatures = { [player.publicID]: { version: player.signatureVersion, imageBase64: player.signatureImageBase64 } };
+    const signatures: Signatures = { [player.publicID]: player.signatureImageBase64 };
 
     io.in(sessionName).except(playerID).emit(ServerSocket.UpdateSignatures, signatures);
     io.to(playerID).emit(ServerSocket.UpdateSignatures, signatures, player.signatureCanvasPath);
@@ -747,7 +735,7 @@ export function runWithErrorHandling<T>(callback: () => T, socket?: Socket, sess
             emitServerError(e, socket, sessionName);
         }
         catch (recoveryError) {
-            console.error(recoveryError);
+            logError(LogCategory.Session, "failed to recover from an error", recoveryError, sessionName);
         }
     }
 
@@ -765,13 +753,13 @@ export function runWithErrorHandling<T>(callback: () => T, socket?: Socket, sess
 }
 
 export function emitServerError(error: any, socket?: Socket, sessionName?: string) {
-    console.error(error);
+    sessionName = sessionName || (socket as any)?.sessionName as string;
+
+    logError(LogCategory.Session, "caught an error", error, sessionName);
 
     if (socket) {
         socket.emit(ServerSocket.Message, new ServerSocketMessage((error as Error).message, true));
     }
-
-    sessionName = sessionName || (socket as any)?.sessionName as string;
 
     let session = getSession(sessionName);
     if (!session) {
@@ -779,8 +767,7 @@ export function emitServerError(error: any, socket?: Socket, sessionName?: strin
     }
 
     if (process.env.NODE_ENV === "production") {
-        console.log(formatDebugLog(`error was caught in session: ${sessionName}`));
-        console.log(session);
+        debugLog(LogCategory.Session, `session at the time of the error: ${JSON.stringify(session.getSnapshot())}`, LogVerbosity.Normal);
     }
 
     io.to(Object.keys(session.hosts)).emit(ServerSocket.Message, new ServerSocketMessage((error as Error).message, true));
@@ -796,7 +783,7 @@ export function emitServerError(error: any, socket?: Socket, sessionName?: strin
                 playVoiceLine(sessionName, VoiceLineType.ClueSelectorChanged);
             }
             catch (e) {
-                console.error(e);
+                logError(LogCategory.Voice, "failed to play a voice line while recovering from an error", e, sessionName);
             }
         }
     }
